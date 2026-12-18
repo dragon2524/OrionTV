@@ -8,7 +8,7 @@ import VideoCard from "@/components/VideoCard";
 import { api } from "@/services/api";
 import CustomScrollView from "@/components/CustomScrollView";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
-import { getCommonResponsiveStyles } from "@/utils/ResponsiveStyles";
+import { useCommonResponsiveStyles } from "@/utils/ResponsiveStyles";
 import ResponsiveNavigation from "@/components/navigation/ResponsiveNavigation";
 import ResponsiveHeader from "@/components/navigation/ResponsiveHeader";
 
@@ -17,7 +17,7 @@ export default function FavoritesScreen() {
 
   // 响应式布局配置
   const responsiveConfig = useResponsiveLayout();
-  const commonStyles = getCommonResponsiveStyles(responsiveConfig);
+  const commonStyles = useCommonResponsiveStyles();
   const { deviceType, spacing } = responsiveConfig;
 
   useEffect(() => {

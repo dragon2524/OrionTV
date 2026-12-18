@@ -75,13 +75,34 @@ export class PlayerSettingsManager {
   }
 
   static async save(source: string, id: string, settings: PlayerSettings): Promise<void> {
+    // 只合并显式传入的字段；未传的字段（undefined）保持不变。
+    // 之前"全部为空则删除整个 key"的实现会在每次保存播放进度时
+    // 把已保存的播放倍速一起删掉。
+    const updates: PlayerSettings = {};
+    if (settings.introEndTime !== undefined) updates.introEndTime = settings.introEndTime;
+    if (settings.outroStartTime !== undefined) updates.outroStartTime = settings.outroStartTime;
+    if (settings.playbackRate !== undefined) updates.playbackRate = settings.playbackRate;
+
+    if (Object.keys(updates).length === 0) {
+      return;
+    }
+
     const allSettings = await this.getAll();
     const key = generateKey(source, id);
-    // Only save if there are actual values to save
-    if (settings.introEndTime !== undefined || settings.outroStartTime !== undefined || settings.playbackRate !== undefined) {
-      allSettings[key] = { ...allSettings[key], ...settings };
-    } else {
-      // If all are undefined, remove the key
+    allSettings[key] = { ...allSettings[key], ...updates };
+    await AsyncStorage.setItem(STORAGE_KEYS.PLAYER_SETTINGS, JSON.stringify(allSettings));
+  }
+
+  static async clearField(source: string, id: string, field: keyof PlayerSettings): Promise<void> {
+    const allSettings = await this.getAll();
+    const key = generateKey(source, id);
+    const current = allSettings[key];
+    if (!current || current[field] === undefined) {
+      return;
+    }
+
+    delete current[field];
+    if (Object.keys(current).length === 0) {
       delete allSettings[key];
     }
     await AsyncStorage.setItem(STORAGE_KEYS.PLAYER_SETTINGS, JSON.stringify(allSettings));
@@ -218,8 +239,14 @@ export class PlayRecordManager {
     const key = generateKey(source, id);
     const { introEndTime, outroStartTime, ...apiRecord } = record;
 
-    // Player settings are always saved locally
-    await PlayerSettingsManager.save(source, id, { introEndTime, outroStartTime });
+    // Player settings are always saved locally；仅当本次确实带有片头/片尾时间时才写入，
+    // 避免周期性的进度保存覆盖或清空已有的本地播放设置。
+    if (introEndTime !== undefined || outroStartTime !== undefined) {
+      const playerSettings: PlayerSettings = {};
+      if (introEndTime !== undefined) playerSettings.introEndTime = introEndTime;
+      if (outroStartTime !== undefined) playerSettings.outroStartTime = outroStartTime;
+      await PlayerSettingsManager.save(source, id, playerSettings);
+    }
 
     if (this.getStorageType() === "localstorage") {
       const allRecords = await this.getAll();

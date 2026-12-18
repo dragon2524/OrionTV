@@ -238,7 +238,7 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
   },
 
   playEpisode: async (index) => {
-    const { episodes, videoRef } = get();
+    const { episodes, videoRef, currentEpisodeIndex } = get();
     if (index >= 0 && index < episodes.length) {
       set({
         currentEpisodeIndex: index,
@@ -247,11 +247,16 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
         progressPosition: 0,
         seekPosition: 0,
       });
-      try {
-        await videoRef?.current?.replayAsync();
-      } catch (error) {
-        logger.debug("Failed to replay video:", error);
-        Toast.show({ type: "error", text1: "播放失败" });
+
+      // 切换剧集时 source 变化会让 Video 组件重新加载，此处再调用 replayAsync
+      // 会造成旧视频重播 + 新视频加载的重复加载；只有重复点击当前集时才需要 replay。
+      if (index === currentEpisodeIndex) {
+        try {
+          await videoRef?.current?.replayAsync();
+        } catch (error) {
+          logger.debug("Failed to replay video:", error);
+          Toast.show({ type: "error", text1: "播放失败" });
+        }
       }
     }
   },
@@ -304,6 +309,7 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
     if (existingIntroEndTime) {
       // Clear the time
       set({ introEndTime: undefined });
+      void PlayerSettingsManager.clearField(detail.source, detail.id.toString(), "introEndTime");
       get()._savePlayRecord({ introEndTime: undefined }, { immediate: true });
       Toast.show({
         type: "info",
@@ -330,6 +336,7 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
     if (existingOutroStartTime) {
       // Clear the time
       set({ outroStartTime: undefined });
+      void PlayerSettingsManager.clearField(detail.source, detail.id.toString(), "outroStartTime");
       get()._savePlayRecord({ outroStartTime: undefined }, { immediate: true });
       Toast.show({
         type: "info",

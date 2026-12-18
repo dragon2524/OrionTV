@@ -23,12 +23,7 @@ const logger = Logger.withTag('PlayScreen');
 
 // 优化的加载动画组件
 const LoadingContainer = memo(
-  ({ style, currentEpisode }: { style: any; currentEpisode: { url: string; title: string } | undefined }) => {
-    logger.info(
-      `[PERF] Video component NOT rendered - waiting for valid URL. currentEpisode: ${!!currentEpisode}, url: ${
-        currentEpisode?.url ? "exists" : "missing"
-      }`
-    );
+  ({ style }: { style: any }) => {
     return (
       <View style={style}>
         <VideoLoadingAnimation showProgressBar />
@@ -93,24 +88,22 @@ export default function PlayScreen() {
   const episodeIndex = parseInt(episodeIndexStr || "0", 10);
   const position = positionStr ? parseInt(positionStr, 10) : undefined;
 
-  const { detail } = useDetailStore();
+  const detail = useDetailStore((state) => state.detail);
   const source = sourceStr || detail?.source;
   const id = videoId || detail?.id.toString();
   const title = videoTitle || detail?.title;
-  const {
-    isLoading,
-    showControls,
-    // showNextEpisodeOverlay,
-    initialPosition,
-    introEndTime,
-    playbackRate,
-    setVideoRef,
-    handlePlaybackStatusUpdate,
-    setShowControls,
-    // setShowNextEpisodeOverlay,
-    reset,
-    loadVideo,
-  } = usePlayerStore();
+
+  // 按字段订阅，避免播放状态每 500ms 更新时重渲染整个播放页
+  const isLoading = usePlayerStore((state) => state.isLoading);
+  const showControls = usePlayerStore((state) => state.showControls);
+  const initialPosition = usePlayerStore((state) => state.initialPosition);
+  const introEndTime = usePlayerStore((state) => state.introEndTime);
+  const playbackRate = usePlayerStore((state) => state.playbackRate);
+  const setVideoRef = usePlayerStore((state) => state.setVideoRef);
+  const handlePlaybackStatusUpdate = usePlayerStore((state) => state.handlePlaybackStatusUpdate);
+  const setShowControls = usePlayerStore((state) => state.setShowControls);
+  const reset = usePlayerStore((state) => state.reset);
+  const loadVideo = usePlayerStore((state) => state.loadVideo);
   const currentEpisode = usePlayerStore(selectCurrentEpisode);
 
   // 使用Video事件处理hook
@@ -218,14 +211,14 @@ export default function PlayScreen() {
       <TouchableOpacity
         activeOpacity={1}
         style={dynamicStyles.videoContainer}
-        onPress={onScreenPress}
-        disabled={deviceType !== "tv" && showControls} // 移动端和平板端在显示控制条时禁用触摸
+        // 触屏端由 expo-av 原生控件接管交互，避免覆盖层拦截/禁用点击
+        onPress={deviceType === "tv" ? onScreenPress : undefined}
       >
         {/* 条件渲染Video组件：只有在有有效URL时才渲染 */}
         {currentEpisode?.url ? (
           <Video ref={videoRef} style={dynamicStyles.videoPlayer} {...videoProps} />
         ) : (
-          <LoadingContainer style={dynamicStyles.loadingContainer} currentEpisode={currentEpisode} />
+          <LoadingContainer style={dynamicStyles.loadingContainer} />
         )}
 
         {showControls && deviceType === "tv" && (

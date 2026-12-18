@@ -1,15 +1,28 @@
-import React, { useState } from "react";
-import { View, Text, StyleSheet, Modal, FlatList } from "react-native";
+import React, { useEffect, useState } from "react";
+import { View, Text, StyleSheet, Modal, FlatList, useWindowDimensions } from "react-native";
 import { StyledButton } from "./StyledButton";
 import usePlayerStore from "@/stores/playerStore";
 
 interface EpisodeSelectionModalProps {}
 
-export const EpisodeSelectionModal: React.FC<EpisodeSelectionModalProps> = () => {
-  const { showEpisodeModal, episodes, currentEpisodeIndex, playEpisode, setShowEpisodeModal } = usePlayerStore();
+const EPISODE_GROUP_SIZE = 30;
 
-  const [episodeGroupSize] = useState(30);
-  const [selectedEpisodeGroup, setSelectedEpisodeGroup] = useState(Math.floor(currentEpisodeIndex / episodeGroupSize));
+export const EpisodeSelectionModal: React.FC<EpisodeSelectionModalProps> = () => {
+  const showEpisodeModal = usePlayerStore((state) => state.showEpisodeModal);
+  const episodes = usePlayerStore((state) => state.episodes);
+  const currentEpisodeIndex = usePlayerStore((state) => state.currentEpisodeIndex);
+  const playEpisode = usePlayerStore((state) => state.playEpisode);
+  const setShowEpisodeModal = usePlayerStore((state) => state.setShowEpisodeModal);
+
+  const { width } = useWindowDimensions();
+  const [selectedEpisodeGroup, setSelectedEpisodeGroup] = useState(0);
+
+  // 每次打开弹窗时定位到当前播放集所在的分组
+  useEffect(() => {
+    if (showEpisodeModal) {
+      setSelectedEpisodeGroup(Math.max(0, Math.floor(currentEpisodeIndex / EPISODE_GROUP_SIZE)));
+    }
+  }, [showEpisodeModal, currentEpisodeIndex]);
 
   const onSelectEpisode = (index: number) => {
     playEpisode(index);
@@ -20,19 +33,21 @@ export const EpisodeSelectionModal: React.FC<EpisodeSelectionModalProps> = () =>
     setShowEpisodeModal(false);
   };
 
+  const modalWidth = Math.min(600, width * 0.92);
+
   return (
     <Modal visible={showEpisodeModal} transparent={true} animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalContainer}>
-        <View style={styles.modalContent}>
+        <View style={[styles.modalContent, { width: modalWidth }]}>
           <Text style={styles.modalTitle}>选择剧集</Text>
 
-          {episodes.length > episodeGroupSize && (
+          {episodes.length > EPISODE_GROUP_SIZE && (
             <View style={styles.episodeGroupContainer}>
-              {Array.from({ length: Math.ceil(episodes.length / episodeGroupSize) }, (_, groupIndex) => (
+              {Array.from({ length: Math.ceil(episodes.length / EPISODE_GROUP_SIZE) }, (_, groupIndex) => (
                 <StyledButton
                   key={groupIndex}
-                  text={`${groupIndex * episodeGroupSize + 1}-${Math.min(
-                    (groupIndex + 1) * episodeGroupSize,
+                  text={`${groupIndex * EPISODE_GROUP_SIZE + 1}-${Math.min(
+                    (groupIndex + 1) * EPISODE_GROUP_SIZE,
                     episodes.length
                   )}`}
                   onPress={() => setSelectedEpisodeGroup(groupIndex)}
@@ -45,14 +60,14 @@ export const EpisodeSelectionModal: React.FC<EpisodeSelectionModalProps> = () =>
           )}
           <FlatList
             data={episodes.slice(
-              selectedEpisodeGroup * episodeGroupSize,
-              (selectedEpisodeGroup + 1) * episodeGroupSize
+              selectedEpisodeGroup * EPISODE_GROUP_SIZE,
+              (selectedEpisodeGroup + 1) * EPISODE_GROUP_SIZE
             )}
             numColumns={5}
             contentContainerStyle={styles.episodeList}
-            keyExtractor={(_, index) => `episode-${selectedEpisodeGroup * episodeGroupSize + index}`}
+            keyExtractor={(_, index) => `episode-${selectedEpisodeGroup * EPISODE_GROUP_SIZE + index}`}
             renderItem={({ item, index }) => {
-              const absoluteIndex = selectedEpisodeGroup * episodeGroupSize + index;
+              const absoluteIndex = selectedEpisodeGroup * EPISODE_GROUP_SIZE + index;
               return (
                 <StyledButton
                   text={item.title || `第 ${absoluteIndex + 1} 集`}
@@ -79,7 +94,6 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   modalContent: {
-    width: 600,
     height: "100%",
     backgroundColor: "rgba(0, 0, 0, 0.85)",
     padding: 20,

@@ -60,18 +60,26 @@ const useDetailStore = create<DetailState>((set, get) => ({
       error: null,
       allSourcesLoaded: false,
       controller: newController,
+      // 每个标题的失败源互不影响，切换标题时重置
+      failedSources: new Set(),
     });
 
     const { videoSource } = useSettingsStore.getState();
 
-    const processAndSetResults = async (results: SearchResult[], merge = false) => {
-      const resolutionStart = performance.now();
-      logger.info(`[PERF] Resolution detection START - processing ${results.length} sources`);
-      
-      const resultsWithResolution = await Promise.all(
+    // 已探测到的分辨率，按 source 缓存，避免后台探测结果覆盖时丢失
+    const detectedResolutions = new Map<string, string | null>();
+
+    const mapSources = (results: SearchResultWithResolution[]) =>
+      results.map((r) => ({
+        source: r.source,
+        source_name: r.source_name,
+        resolution: r.resolution,
+      }));
+
+    const applyResolutions = async (results: SearchResult[], signal: AbortSignal) => {
+      const resolved = await Promise.all(
         results.map(async (searchResult) => {
-          let resolution;
-          const m3u8Start = performance.now();
+          let resolution: string | null = null;
           try {
             if (searchResult.episodes && searchResult.episodes.length > 0) {
               resolution = await getResolutionFromM3U8(searchResult.episodes[0], signal);
@@ -81,32 +89,46 @@ const useDetailStore = create<DetailState>((set, get) => ({
               logger.info(`Failed to get resolution for ${searchResult.source_name}`, e);
             }
           }
-          const m3u8End = performance.now();
-          logger.info(`[PERF] M3U8 resolution for ${searchResult.source_name}: ${(m3u8End - m3u8Start).toFixed(2)}ms (${resolution || 'failed'})`);
-          return { ...searchResult, resolution };
+          return { source: searchResult.source, resolution };
         })
       );
-      
-      const resolutionEnd = performance.now();
-      logger.info(`[PERF] Resolution detection COMPLETE - took ${(resolutionEnd - resolutionStart).toFixed(2)}ms`);
 
       if (signal.aborted) return;
 
+      resolved.forEach((item) => detectedResolutions.set(item.source, item.resolution));
+
+      set((state) => {
+        const searchResults = state.searchResults.map((r) =>
+          detectedResolutions.has(r.source) ? { ...r, resolution: detectedResolutions.get(r.source) } : r
+        );
+        return { searchResults, sources: mapSources(searchResults) };
+      });
+    };
+
+    const processAndSetResults = async (results: SearchResult[], merge = false) => {
+      if (signal.aborted) return;
+
+      // 先渲染搜索结果，m3u8 分辨率探测放到后台执行。
+      // 否则列表要等最慢的探测请求（甚至超时）返回后才展示。
       set((state) => {
         const existingSources = new Set(state.searchResults.map((r) => r.source));
-        const newResults = resultsWithResolution.filter((r) => !existingSources.has(r.source));
-        const finalResults = merge ? [...state.searchResults, ...newResults] : resultsWithResolution;
+        const newResults = results.filter((r) => !existingSources.has(r.source));
+        const combined: SearchResultWithResolution[] = merge
+          ? [...state.searchResults, ...newResults]
+          : (results as SearchResultWithResolution[]);
+        const finalResults: SearchResultWithResolution[] = combined.map((r) => ({
+          ...r,
+          resolution: detectedResolutions.has(r.source) ? detectedResolutions.get(r.source) : r.resolution,
+        }));
 
         return {
           searchResults: finalResults,
-          sources: finalResults.map((r) => ({
-            source: r.source,
-            source_name: r.source_name,
-            resolution: r.resolution,
-          })),
+          sources: mapSources(finalResults),
           detail: state.detail ?? finalResults[0] ?? null,
         };
       });
+
+      void applyResolutions(results, signal);
     };
 
     try {

@@ -12,7 +12,11 @@ const CONTROLS_TIMEOUT = 5000;
  * @returns onScreenPress - 一个函数，用于处理屏幕点击事件，以显示控件并重置定时器。
  */
 export const useTVRemoteHandler = () => {
-  const { showControls, setShowControls, showEpisodeModal, togglePlayPause, seek } = usePlayerStore();
+  const showControls = usePlayerStore((state) => state.showControls);
+  const showEpisodeModal = usePlayerStore((state) => state.showEpisodeModal);
+  const setShowControls = usePlayerStore((state) => state.setShowControls);
+  const togglePlayPause = usePlayerStore((state) => state.togglePlayPause);
+  const seek = usePlayerStore((state) => state.seek);
 
   const controlsTimer = useRef<NodeJS.Timeout | null>(null);
   const fastForwardIntervalRef = useRef<NodeJS.Timeout | null>(null);

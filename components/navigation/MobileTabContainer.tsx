@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, StyleSheet, TouchableOpacity, Text, Platform } from 'react-native';
 import { useRouter, usePathname } from 'expo-router';
 import { Home, Search, Heart, Settings, Tv } from 'lucide-react-native';
@@ -36,11 +36,9 @@ const MobileTabContainer: React.FC<MobileTabContainerProps> = ({ children }) => 
   );
   
   const handleTabPress = (route: string) => {
-    if (route === '/') {
-      router.push('/');
-    } else {
-      router.push(route as any);
-    }
+    if (pathname === route) return;
+    // 使用 navigate 复用已有页面，避免 push 造成返回栈无限增长
+    router.navigate(route as any);
   };
 
   const isTabActive = (route: string) => {

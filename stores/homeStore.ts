@@ -273,8 +273,12 @@ const useHomeStore = create<HomeState>((set, get) => ({
       }
       return {};
     });
-    
-    get().fetchInitialData();
+
+    // 仅"最近播放"分类需要实时刷新；其它分类已由缓存/分页维护，
+    // 每次页面重新聚焦都全量拉取会造成重复请求与列表闪烁。
+    if (get().selectedCategory?.type === "record") {
+      get().fetchInitialData();
+    }
   },
   
   clearError: () => {

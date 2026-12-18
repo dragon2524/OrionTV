@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { Dimensions, Platform } from "react-native";
+import { useMemo } from "react";
+import { Platform, useWindowDimensions } from "react-native";
 
 export type DeviceType = "mobile" | "tablet" | "tv";
 
@@ -75,24 +75,15 @@ const getLayoutConfig = (
 };
 
 export const useResponsiveLayout = (): ResponsiveConfig => {
-  const [dimensions, setDimensions] = useState(() => {
-    const { width, height } = Dimensions.get("window");
-    return { width, height };
-  });
+  // useWindowDimensions 内部订阅一次全局尺寸变化，避免每个调用方各自
+  // 注册 Dimensions 监听器（列表卡片场景下会注册上百个监听器）。
+  const { width, height } = useWindowDimensions();
 
-  useEffect(() => {
-    const subscription = Dimensions.addEventListener("change", ({ window }) => {
-      setDimensions({ width: window.width, height: window.height });
-    });
-
-    return () => subscription?.remove();
-  }, []);
-
-  const { width, height } = dimensions;
-  const isPortrait = height > width;
-  const deviceType = getDeviceType(width);
-
-  return getLayoutConfig(deviceType, width, height, isPortrait);
+  return useMemo(() => {
+    const isPortrait = height > width;
+    const deviceType = getDeviceType(width);
+    return getLayoutConfig(deviceType, width, height, isPortrait);
+  }, [width, height]);
 };
 
 // Utility hook for responsive values

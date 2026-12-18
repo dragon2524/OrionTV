@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, StyleSheet, Modal, FlatList } from "react-native";
+import { View, Text, StyleSheet, Modal, FlatList, useWindowDimensions } from "react-native";
 import { StyledButton } from "./StyledButton";
 import usePlayerStore from "@/stores/playerStore";
 
@@ -19,7 +19,12 @@ const SPEED_OPTIONS: SpeedOption[] = [
 ];
 
 export const SpeedSelectionModal: React.FC = () => {
-  const { showSpeedModal, setShowSpeedModal, playbackRate, setPlaybackRate } = usePlayerStore();
+  const showSpeedModal = usePlayerStore((state) => state.showSpeedModal);
+  const setShowSpeedModal = usePlayerStore((state) => state.setShowSpeedModal);
+  const playbackRate = usePlayerStore((state) => state.playbackRate);
+  const setPlaybackRate = usePlayerStore((state) => state.setPlaybackRate);
+  const { width } = useWindowDimensions();
+  const modalWidth = Math.min(500, width * 0.92);
 
   const onSelectSpeed = (rate: number) => {
     setPlaybackRate(rate);
@@ -33,7 +38,7 @@ export const SpeedSelectionModal: React.FC = () => {
   return (
     <Modal visible={showSpeedModal} transparent={true} animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalContainer}>
-        <View style={styles.modalContent}>
+        <View style={[styles.modalContent, { width: modalWidth }]}>
           <Text style={styles.modalTitle}>播放速度</Text>
           <FlatList
             data={SPEED_OPTIONS}
@@ -65,7 +70,6 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   modalContent: {
-    width: 500,
     height: "100%",
     backgroundColor: "rgba(0, 0, 0, 0.85)",
     padding: 20,
