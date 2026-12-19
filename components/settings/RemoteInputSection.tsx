@@ -1,6 +1,6 @@
 import React, { useCallback } from "react";
 import { View, Switch, StyleSheet, Pressable, Animated } from "react-native";
-import { useTVEventHandler } from "react-native";
+import { useTvKeyHandler } from "@/hooks/useTvKeyHandler";
 import { ThemedText } from "@/components/ThemedText";
 import { SettingsSection } from "./SettingsSection";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -48,7 +48,7 @@ export const RemoteInputSection: React.FC<RemoteInputSectionProps> = ({ onChange
     [isFocused, remoteInputEnabled, handleToggle]
   );
 
-  useTVEventHandler(handleTVEvent);
+  useTvKeyHandler(handleTVEvent, isFocused);
 
   return (
     <SettingsSection focusable onFocus={handleSectionFocus} onBlur={handleSectionBlur}>

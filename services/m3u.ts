@@ -54,18 +54,66 @@ export const parseM3U = (m3uText: string): Channel[] => {
   return parsedChannels;
 };
 
-export const fetchAndParseM3u = async (m3uUrl: string): Promise<Channel[]> => {
-  try {
-    const response = await fetch(m3uUrl);
-    if (!response.ok) {
-      throw new Error(`Failed to fetch M3U: ${response.statusText}`);
-    }
-    const m3uText = await response.text();
-    return parseM3U(m3uText);
-  } catch (error) {
-    logger.info("Error fetching or parsing M3U:", error);
-    return []; // Return empty array on error
+// 直播源解析结果内存缓存：避免每次进入直播页都重新下载并解析整份播放列表
+const M3U_CACHE_TTL = 15 * 60 * 1000; // 15 分钟
+
+interface M3uCacheEntry {
+  channels: Channel[];
+  timestamp: number;
+  url: string;
+}
+
+let m3uCache: M3uCacheEntry | null = null;
+
+// 同一地址的并发请求合并为一次，避免重复加载
+let m3uInFlight: { url: string; promise: Promise<Channel[]> } | null = null;
+
+export const getCachedM3uChannels = (m3uUrl: string): Channel[] | null => {
+  if (!m3uCache || m3uCache.url !== m3uUrl) {
+    return null;
   }
+  if (Date.now() - m3uCache.timestamp > M3U_CACHE_TTL) {
+    return null;
+  }
+  return m3uCache.channels;
+};
+
+export const clearM3uCache = (): void => {
+  m3uCache = null;
+  m3uInFlight = null;
+};
+
+export const fetchAndParseM3u = async (m3uUrl: string): Promise<Channel[]> => {
+  const cached = getCachedM3uChannels(m3uUrl);
+  if (cached) {
+    logger.debug(`[M3U] Cache hit for ${m3uUrl}`);
+    return cached;
+  }
+
+  if (m3uInFlight && m3uInFlight.url === m3uUrl) {
+    return m3uInFlight.promise;
+  }
+
+  const request = (async () => {
+    try {
+      const response = await fetch(m3uUrl);
+      if (!response.ok) {
+        throw new Error(`Failed to fetch M3U: ${response.statusText}`);
+      }
+      const m3uText = await response.text();
+      const channels = parseM3U(m3uText);
+      m3uCache = { channels, timestamp: Date.now(), url: m3uUrl };
+      return channels;
+    } catch (error) {
+      logger.info("Error fetching or parsing M3U:", error);
+      return []; // Return empty array on error
+    } finally {
+      m3uInFlight = null;
+    }
+  })();
+
+  m3uInFlight = { url: m3uUrl, promise: request };
+  return request;
 };
 
 export const getPlayableUrl = (originalUrl: string | null): string | null => {

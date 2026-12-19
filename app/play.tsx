@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, memo, useMemo } from "react";
+import React, { useEffect, useRef, useCallback, memo, useMemo, useState } from "react";
 import { StyleSheet, TouchableOpacity, BackHandler, AppState, AppStateStatus, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Video } from "expo-av";
@@ -11,9 +11,10 @@ import { SpeedSelectionModal } from "@/components/SpeedSelectionModal";
 import { SeekingBar } from "@/components/SeekingBar";
 // import { NextEpisodeOverlay } from "@/components/NextEpisodeOverlay";
 import VideoLoadingAnimation from "@/components/VideoLoadingAnimation";
+import { ThemedText } from "@/components/ThemedText";
+import { StyledButton } from "@/components/StyledButton";
 import useDetailStore from "@/stores/detailStore";
 import { useTVRemoteHandler } from "@/hooks/useTVRemoteHandler";
-import Toast from "react-native-toast-message";
 import usePlayerStore, { selectCurrentEpisode } from "@/stores/playerStore";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 import { useVideoHandlers } from "@/hooks/useVideoHandlers";
@@ -33,6 +34,56 @@ const LoadingContainer = memo(
 );
 
 LoadingContainer.displayName = "LoadingContainer";
+
+// 首帧加载超时时间：超过后展示失败出口，避免一直停留在加载动画
+const LOAD_TIMEOUT = 30000;
+
+const PlaybackErrorView = ({
+  message,
+  onRetry,
+  onBack,
+}: {
+  message: string;
+  onRetry: () => void;
+  onBack: () => void;
+}) => (
+  <View style={errorStyles.container}>
+    <ThemedText style={errorStyles.message}>{message}</ThemedText>
+    <View style={errorStyles.actions}>
+      <StyledButton text="返回" onPress={onBack} style={errorStyles.action} />
+      <StyledButton
+        text="重试"
+        onPress={onRetry}
+        variant="primary"
+        style={errorStyles.action}
+        hasTVPreferredFocus
+      />
+    </View>
+  </View>
+);
+
+const errorStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "black",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  message: {
+    color: "#fff",
+    fontSize: 18,
+    textAlign: "center",
+    marginBottom: 24,
+  },
+  actions: {
+    flexDirection: "row",
+    gap: 16,
+  },
+  action: {
+    minWidth: 120,
+  },
+});
 
 // 移到组件外部避免重复创建
 const createResponsiveStyles = (deviceType: string) => {
@@ -71,6 +122,9 @@ export default function PlayScreen() {
 
   // 响应式布局配置
   const { deviceType } = useResponsiveLayout();
+
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   const {
     episodeIndex: episodeIndexStr,
@@ -129,6 +183,7 @@ export default function PlayScreen() {
     const perfStart = performance.now();
     logger.info(`[PERF] PlayScreen useEffect START - source: ${source}, id: ${id}, title: ${title}`);
 
+    setLoadError(null);
     setVideoRef(videoRef);
     if (source && id && title) {
       logger.info(`[PERF] Calling loadVideo with episodeIndex: ${episodeIndex}, position: ${position}`);
@@ -146,7 +201,7 @@ export default function PlayScreen() {
       flushPlayRecord();
       reset(); // Reset state when component unmounts
     };
-  }, [episodeIndex, source, position, setVideoRef, reset, loadVideo, id, title, flushPlayRecord]);
+  }, [episodeIndex, source, position, setVideoRef, reset, loadVideo, id, title, flushPlayRecord, reloadKey]);
 
   // 优化的屏幕点击处理
   const onScreenPress = useCallback(() => {
@@ -191,13 +246,13 @@ export default function PlayScreen() {
   useEffect(() => {
     let timeoutId: NodeJS.Timeout | null = null;
 
-    if (isLoading) {
+    if (isLoading && !loadError) {
       timeoutId = setTimeout(() => {
         if (usePlayerStore.getState().isLoading) {
           usePlayerStore.setState({ isLoading: false });
-          Toast.show({ type: "error", text1: "播放超时，请重试" });
+          setLoadError("视频加载超时，可能是网络或播放源不可用。");
         }
-      }, 60000); // 1 minute
+      }, LOAD_TIMEOUT);
     }
 
     return () => {
@@ -205,10 +260,22 @@ export default function PlayScreen() {
         clearTimeout(timeoutId);
       }
     };
-  }, [isLoading]);
+  }, [isLoading, loadError, reloadKey]);
 
-  if (!detail) {
-    return <VideoLoadingAnimation showProgressBar />;
+  const handleRetry = useCallback(() => {
+    setLoadError(null);
+    usePlayerStore.setState({ isLoading: true });
+    setReloadKey((key) => key + 1);
+  }, []);
+
+  if (!detail || loadError) {
+    return (
+      <PlaybackErrorView
+        message={loadError ?? "未获取到视频信息"}
+        onRetry={handleRetry}
+        onBack={() => router.back()}
+      />
+    );
   }
 
   return (

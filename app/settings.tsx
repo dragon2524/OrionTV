@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { View, StyleSheet, FlatList, Alert, KeyboardAvoidingView, Platform } from "react-native";
-import { useTVEventHandler } from "react-native";
+import { useTvKeyHandler } from "@/hooks/useTvKeyHandler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
@@ -164,7 +164,7 @@ export default function SettingsScreen() {
     [currentFocusIndex, sections.length, deviceType]
   );
 
-  useTVEventHandler(deviceType === "tv" ? handleTVEvent : () => {});
+  useTvKeyHandler(handleTVEvent, deviceType === "tv");
 
   // 动态样式
   const dynamicStyles = createResponsiveStyles(deviceType, spacing, insets);
