@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import { View, StyleSheet, FlatList, Alert, KeyboardAvoidingView, Platform } from "react-native";
-import { useTVEventHandler } from "react-native";
+import { useTvKeyHandler } from "@/hooks/useTvKeyHandler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ThemedText } from "@/components/ThemedText";
 import { ThemedView } from "@/components/ThemedView";
@@ -13,10 +13,11 @@ import { APIConfigSection } from "@/components/settings/APIConfigSection";
 import { LiveStreamSection } from "@/components/settings/LiveStreamSection";
 import { RemoteInputSection } from "@/components/settings/RemoteInputSection";
 import { UpdateSection } from "@/components/settings/UpdateSection";
+import { DiagnosticsSection } from "@/components/settings/DiagnosticsSection";
 // import { VideoSourceSection } from "@/components/settings/VideoSourceSection";
 import Toast from "react-native-toast-message";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
-import { getCommonResponsiveStyles } from "@/utils/ResponsiveStyles";
+import { useCommonResponsiveStyles } from "@/utils/ResponsiveStyles";
 import ResponsiveNavigation from "@/components/navigation/ResponsiveNavigation";
 import ResponsiveHeader from "@/components/navigation/ResponsiveHeader";
 import { DeviceUtils } from "@/utils/DeviceUtils";
@@ -29,7 +30,7 @@ export default function SettingsScreen() {
 
   // 响应式布局配置
   const responsiveConfig = useResponsiveLayout();
-  const commonStyles = getCommonResponsiveStyles(responsiveConfig);
+  const commonStyles = useCommonResponsiveStyles();
   const { deviceType, spacing } = responsiveConfig;
 
   const [hasChanges, setHasChanges] = useState(false);
@@ -143,6 +144,10 @@ export default function SettingsScreen() {
       component: <UpdateSection />,
       key: "update",
     },
+    {
+      component: <DiagnosticsSection />,
+      key: "diagnostics",
+    },
   ].filter(Boolean);
 
   // TV遥控器事件处理 - 仅在TV设备上启用
@@ -164,7 +169,7 @@ export default function SettingsScreen() {
     [currentFocusIndex, sections.length, deviceType]
   );
 
-  useTVEventHandler(deviceType === "tv" ? handleTVEvent : () => {});
+  useTvKeyHandler(handleTVEvent, deviceType === "tv");
 
   // 动态样式
   const dynamicStyles = createResponsiveStyles(deviceType, spacing, insets);

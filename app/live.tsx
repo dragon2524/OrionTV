@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
-import { View, FlatList, StyleSheet, ActivityIndicator, Modal, useTVEventHandler, HWEvent, Text } from "react-native";
+import { View, FlatList, StyleSheet, ActivityIndicator, Modal, HWEvent, Text } from "react-native";
 import LivePlayer from "@/components/LivePlayer";
-import { fetchAndParseM3u, getPlayableUrl, Channel } from "@/services/m3u";
+import { fetchAndParseM3u, getCachedM3uChannels, getPlayableUrl, Channel } from "@/services/m3u";
 import { ThemedView } from "@/components/ThemedView";
 import { StyledButton } from "@/components/StyledButton";
 import { useSettingsStore } from "@/stores/settingsStore";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
-import { getCommonResponsiveStyles } from "@/utils/ResponsiveStyles";
+import { useTvKeyHandler } from "@/hooks/useTvKeyHandler";
+import { useCommonResponsiveStyles } from "@/utils/ResponsiveStyles";
 import ResponsiveNavigation from "@/components/navigation/ResponsiveNavigation";
 import ResponsiveHeader from "@/components/navigation/ResponsiveHeader";
 import { DeviceUtils } from "@/utils/DeviceUtils";
@@ -16,7 +17,7 @@ export default function LiveScreen() {
   
   // 响应式布局配置
   const responsiveConfig = useResponsiveLayout();
-  const commonStyles = getCommonResponsiveStyles(responsiveConfig);
+  const commonStyles = useCommonResponsiveStyles();
   const { deviceType, spacing } = responsiveConfig;
 
   const [channels, setChannels] = useState<Channel[]>([]);
@@ -33,10 +34,7 @@ export default function LiveScreen() {
   const selectedChannelUrl = channels.length > 0 ? getPlayableUrl(channels[currentChannelIndex].url) : null;
 
   useEffect(() => {
-    const loadChannels = async () => {
-      if (!m3uUrl) return;
-      setIsLoading(true);
-      const parsedChannels = await fetchAndParseM3u(m3uUrl);
+    const applyChannels = (parsedChannels: Channel[]) => {
       setChannels(parsedChannels);
 
       const groups: Record<string, Channel[]> = parsedChannels.reduce((acc, channel) => {
@@ -56,6 +54,21 @@ export default function LiveScreen() {
       if (parsedChannels.length > 0) {
         showChannelTitle(parsedChannels[0].name);
       }
+    };
+
+    const loadChannels = async () => {
+      if (!m3uUrl) return;
+
+      // 命中内存缓存时同步渲染，避免每次回到直播页都出现加载态
+      const cached = getCachedM3uChannels(m3uUrl);
+      if (cached) {
+        applyChannels(cached);
+        return;
+      }
+
+      setIsLoading(true);
+      const parsedChannels = await fetchAndParseM3u(m3uUrl);
+      applyChannels(parsedChannels);
       setIsLoading(false);
     };
     loadChannels();
@@ -100,7 +113,7 @@ export default function LiveScreen() {
     [changeChannel, isChannelListVisible, deviceType]
   );
 
-  useTVEventHandler(deviceType === 'tv' ? handleTVEvent : () => {});
+  useTvKeyHandler(handleTVEvent, deviceType === 'tv');
 
   // 动态样式
   const dynamicStyles = createResponsiveStyles(deviceType, spacing);

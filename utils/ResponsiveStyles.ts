@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { StyleSheet } from 'react-native';
 import { useResponsiveLayout, ResponsiveConfig } from '@/hooks/useResponsiveLayout';
 import { DeviceUtils } from '@/utils/DeviceUtils';
@@ -189,6 +190,15 @@ export const getCommonResponsiveStyles = (config: ResponsiveConfig) => {
       elevation: 5,
     } : {}, // TV端不需要阴影
   });
+};
+
+/**
+ * 公共响应式样式 Hook
+ * 按设备类型与间距缓存 StyleSheet，避免每次渲染都重新创建样式表。
+ */
+export const useCommonResponsiveStyles = () => {
+  const config = useResponsiveLayout();
+  return useMemo(() => getCommonResponsiveStyles(config), [config]);
 };
 
 /**

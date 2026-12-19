@@ -6,7 +6,9 @@ export const DeviceUtils = {
    * 检测当前设备类型
    */
   getDeviceType(): DeviceType {
-    // if (Platform.isTV) return "tv";
+    // TV 设备（含 720p/540p 等低分辨率电视）必须以 Platform.isTV 为准，
+    // 否则会退化成按宽度判断，导致 TV 拿到触摸端的字号与间距。
+    if (Platform?.isTV) return "tv";
 
     const { width } = Dimensions.get("window");
 

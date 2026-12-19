@@ -148,6 +148,10 @@ const VideoCardTablet = forwardRef<View, VideoCardTabletProps>(
           style={styles.pressable}
           activeOpacity={1}
           delayLongPress={900}
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={`${title}${year ? `，${year} 年` : ""}${rate ? `，评分 ${rate}` : ""}`}
+          accessibilityHint="点按进入详情，长按删除播放记录"
         >
           <View style={[styles.card, isPressed && styles.cardPressed]}>
             <Image source={{ uri: api.getImageProxyUrl(poster) }} style={styles.poster} />

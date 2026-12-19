@@ -1,12 +1,13 @@
 import React from 'react';
-import { TouchableOpacity } from 'react-native';
+import { TouchableOpacity, View, StyleSheet } from 'react-native';
 import { useResponsiveLayout } from '@/hooks/useResponsiveLayout';
 import { API } from '@/services/api';
 
-// 导入不同平台的VideoCard组件
-import VideoCardMobile from './VideoCard.mobile';
-import VideoCardTablet from './VideoCard.tablet';
-import VideoCardTV from './VideoCard.tv';
+// 三端实现按需加载：只有实际渲染到的变体才会被求值，
+// 避免每次启动都加载三套卡片实现。
+const VideoCardMobile = React.lazy(() => import('./VideoCard.mobile'));
+const VideoCardTablet = React.lazy(() => import('./VideoCard.tablet'));
+const VideoCardTV = React.lazy(() => import('./VideoCard.tv'));
 
 interface VideoCardProps extends React.ComponentProps<typeof TouchableOpacity> {
   id: string;
@@ -25,25 +26,34 @@ interface VideoCardProps extends React.ComponentProps<typeof TouchableOpacity> {
   api: API;
 }
 
+const placeholderStyles = StyleSheet.create({
+  placeholder: {
+    backgroundColor: '#1c1c1e',
+    borderRadius: 8,
+  },
+});
+
 /**
  * 响应式VideoCard组件
  * 根据设备类型自动选择合适的VideoCard实现
  */
-const VideoCard = React.forwardRef<any, VideoCardProps>((props, ref) => {
-  const { deviceType } = useResponsiveLayout();
+const VideoCard = React.memo(
+  React.forwardRef<any, VideoCardProps>((props, ref) => {
+    const { deviceType, cardWidth, cardHeight } = useResponsiveLayout();
 
-  switch (deviceType) {
-    case 'mobile':
-      return <VideoCardMobile {...props} ref={ref} />;
-    
-    case 'tablet':
-      return <VideoCardTablet {...props} ref={ref} />;
-    
-    case 'tv':
-    default:
-      return <VideoCardTV {...props} ref={ref} />;
-  }
-});
+    const CardComponent = (
+      deviceType === 'mobile' ? VideoCardMobile : deviceType === 'tablet' ? VideoCardTablet : VideoCardTV
+    ) as React.ComponentType<any>;
+
+    return (
+      <React.Suspense
+        fallback={<View style={[placeholderStyles.placeholder, { width: cardWidth, height: cardHeight }]} />}
+      >
+        <CardComponent {...props} ref={ref} />
+      </React.Suspense>
+    );
+  })
+);
 
 VideoCard.displayName = 'VideoCard';
 

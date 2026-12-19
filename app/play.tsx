@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, memo, useMemo } from "react";
+import React, { useEffect, useRef, useCallback, memo, useMemo, useState } from "react";
 import { StyleSheet, TouchableOpacity, BackHandler, AppState, AppStateStatus, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Video } from "expo-av";
@@ -11,24 +11,21 @@ import { SpeedSelectionModal } from "@/components/SpeedSelectionModal";
 import { SeekingBar } from "@/components/SeekingBar";
 // import { NextEpisodeOverlay } from "@/components/NextEpisodeOverlay";
 import VideoLoadingAnimation from "@/components/VideoLoadingAnimation";
+import { ThemedText } from "@/components/ThemedText";
+import { StyledButton } from "@/components/StyledButton";
 import useDetailStore from "@/stores/detailStore";
 import { useTVRemoteHandler } from "@/hooks/useTVRemoteHandler";
-import Toast from "react-native-toast-message";
 import usePlayerStore, { selectCurrentEpisode } from "@/stores/playerStore";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 import { useVideoHandlers } from "@/hooks/useVideoHandlers";
 import Logger from '@/utils/Logger';
+import { reportPlaybackError } from "@/services/errorReporter";
 
 const logger = Logger.withTag('PlayScreen');
 
 // 优化的加载动画组件
 const LoadingContainer = memo(
-  ({ style, currentEpisode }: { style: any; currentEpisode: { url: string; title: string } | undefined }) => {
-    logger.info(
-      `[PERF] Video component NOT rendered - waiting for valid URL. currentEpisode: ${!!currentEpisode}, url: ${
-        currentEpisode?.url ? "exists" : "missing"
-      }`
-    );
+  ({ style }: { style: any }) => {
     return (
       <View style={style}>
         <VideoLoadingAnimation showProgressBar />
@@ -38,6 +35,56 @@ const LoadingContainer = memo(
 );
 
 LoadingContainer.displayName = "LoadingContainer";
+
+// 首帧加载超时时间：超过后展示失败出口，避免一直停留在加载动画
+const LOAD_TIMEOUT = 30000;
+
+const PlaybackErrorView = ({
+  message,
+  onRetry,
+  onBack,
+}: {
+  message: string;
+  onRetry: () => void;
+  onBack: () => void;
+}) => (
+  <View style={errorStyles.container}>
+    <ThemedText style={errorStyles.message}>{message}</ThemedText>
+    <View style={errorStyles.actions}>
+      <StyledButton text="返回" onPress={onBack} style={errorStyles.action} />
+      <StyledButton
+        text="重试"
+        onPress={onRetry}
+        variant="primary"
+        style={errorStyles.action}
+        hasTVPreferredFocus
+      />
+    </View>
+  </View>
+);
+
+const errorStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "black",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  message: {
+    color: "#fff",
+    fontSize: 18,
+    textAlign: "center",
+    marginBottom: 24,
+  },
+  actions: {
+    flexDirection: "row",
+    gap: 16,
+  },
+  action: {
+    minWidth: 120,
+  },
+});
 
 // 移到组件外部避免重复创建
 const createResponsiveStyles = (deviceType: string) => {
@@ -77,6 +124,9 @@ export default function PlayScreen() {
   // 响应式布局配置
   const { deviceType } = useResponsiveLayout();
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
   const {
     episodeIndex: episodeIndexStr,
     position: positionStr,
@@ -93,24 +143,23 @@ export default function PlayScreen() {
   const episodeIndex = parseInt(episodeIndexStr || "0", 10);
   const position = positionStr ? parseInt(positionStr, 10) : undefined;
 
-  const { detail } = useDetailStore();
+  const detail = useDetailStore((state) => state.detail);
   const source = sourceStr || detail?.source;
   const id = videoId || detail?.id.toString();
   const title = videoTitle || detail?.title;
-  const {
-    isLoading,
-    showControls,
-    // showNextEpisodeOverlay,
-    initialPosition,
-    introEndTime,
-    playbackRate,
-    setVideoRef,
-    handlePlaybackStatusUpdate,
-    setShowControls,
-    // setShowNextEpisodeOverlay,
-    reset,
-    loadVideo,
-  } = usePlayerStore();
+
+  // 按字段订阅，避免播放状态每 500ms 更新时重渲染整个播放页
+  const isLoading = usePlayerStore((state) => state.isLoading);
+  const showControls = usePlayerStore((state) => state.showControls);
+  const initialPosition = usePlayerStore((state) => state.initialPosition);
+  const introEndTime = usePlayerStore((state) => state.introEndTime);
+  const playbackRate = usePlayerStore((state) => state.playbackRate);
+  const setVideoRef = usePlayerStore((state) => state.setVideoRef);
+  const handlePlaybackStatusUpdate = usePlayerStore((state) => state.handlePlaybackStatusUpdate);
+  const setShowControls = usePlayerStore((state) => state.setShowControls);
+  const reset = usePlayerStore((state) => state.reset);
+  const flushPlayRecord = usePlayerStore((state) => state.flushPlayRecord);
+  const loadVideo = usePlayerStore((state) => state.loadVideo);
   const currentEpisode = usePlayerStore(selectCurrentEpisode);
 
   // 使用Video事件处理hook
@@ -135,6 +184,7 @@ export default function PlayScreen() {
     const perfStart = performance.now();
     logger.info(`[PERF] PlayScreen useEffect START - source: ${source}, id: ${id}, title: ${title}`);
 
+    setLoadError(null);
     setVideoRef(videoRef);
     if (source && id && title) {
       logger.info(`[PERF] Calling loadVideo with episodeIndex: ${episodeIndex}, position: ${position}`);
@@ -147,10 +197,12 @@ export default function PlayScreen() {
     logger.info(`[PERF] PlayScreen useEffect END - took ${(perfEnd - perfStart).toFixed(2)}ms`);
 
     return () => {
-      logger.info(`[PERF] PlayScreen unmounting - calling reset()`);
+      logger.info(`[PERF] PlayScreen unmounting - flushing record and calling reset()`);
+      // 离页前强制落盘，避免依赖 30s 周期保存而丢掉最后一段进度
+      flushPlayRecord();
       reset(); // Reset state when component unmounts
     };
-  }, [episodeIndex, source, position, setVideoRef, reset, loadVideo, id, title]);
+  }, [episodeIndex, source, position, setVideoRef, reset, loadVideo, id, title, flushPlayRecord, reloadKey]);
 
   // 优化的屏幕点击处理
   const onScreenPress = useCallback(() => {
@@ -164,6 +216,8 @@ export default function PlayScreen() {
   useEffect(() => {
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
       if (nextAppState === "background" || nextAppState === "inactive") {
+        // 退后台时立即落盘，系统可能随时回收进程
+        flushPlayRecord();
         videoRef.current?.pauseAsync();
       }
     };
@@ -173,7 +227,7 @@ export default function PlayScreen() {
     return () => {
       subscription.remove();
     };
-  }, []);
+  }, [flushPlayRecord]);
 
   useEffect(() => {
     const backAction = () => {
@@ -193,13 +247,22 @@ export default function PlayScreen() {
   useEffect(() => {
     let timeoutId: NodeJS.Timeout | null = null;
 
-    if (isLoading) {
+    if (isLoading && !loadError) {
       timeoutId = setTimeout(() => {
         if (usePlayerStore.getState().isLoading) {
+          const playerState = usePlayerStore.getState();
+          reportPlaybackError({
+            stage: "timeout",
+            kind: "other",
+            message: `load timeout after ${LOAD_TIMEOUT}ms`,
+            url: playerState.episodes[playerState.currentEpisodeIndex]?.url,
+            source: useDetailStore.getState().detail?.source,
+            episodeIndex: playerState.currentEpisodeIndex,
+          });
           usePlayerStore.setState({ isLoading: false });
-          Toast.show({ type: "error", text1: "播放超时，请重试" });
+          setLoadError("视频加载超时，可能是网络或播放源不可用。");
         }
-      }, 60000); // 1 minute
+      }, LOAD_TIMEOUT);
     }
 
     return () => {
@@ -207,10 +270,22 @@ export default function PlayScreen() {
         clearTimeout(timeoutId);
       }
     };
-  }, [isLoading]);
+  }, [isLoading, loadError, reloadKey]);
 
-  if (!detail) {
-    return <VideoLoadingAnimation showProgressBar />;
+  const handleRetry = useCallback(() => {
+    setLoadError(null);
+    usePlayerStore.setState({ isLoading: true });
+    setReloadKey((key) => key + 1);
+  }, []);
+
+  if (!detail || loadError) {
+    return (
+      <PlaybackErrorView
+        message={loadError ?? "未获取到视频信息"}
+        onRetry={handleRetry}
+        onBack={() => router.back()}
+      />
+    );
   }
 
   return (
@@ -218,14 +293,14 @@ export default function PlayScreen() {
       <TouchableOpacity
         activeOpacity={1}
         style={dynamicStyles.videoContainer}
-        onPress={onScreenPress}
-        disabled={deviceType !== "tv" && showControls} // 移动端和平板端在显示控制条时禁用触摸
+        // 触屏端由 expo-av 原生控件接管交互，避免覆盖层拦截/禁用点击
+        onPress={deviceType === "tv" ? onScreenPress : undefined}
       >
         {/* 条件渲染Video组件：只有在有有效URL时才渲染 */}
         {currentEpisode?.url ? (
           <Video ref={videoRef} style={dynamicStyles.videoPlayer} {...videoProps} />
         ) : (
-          <LoadingContainer style={dynamicStyles.loadingContainer} currentEpisode={currentEpisode} />
+          <LoadingContainer style={dynamicStyles.loadingContainer} />
         )}
 
         {showControls && deviceType === "tv" && (

@@ -120,6 +120,10 @@ const VideoCardMobile = forwardRef<View, VideoCardMobileProps>(
           style={styles.pressable}
           activeOpacity={0.8}
           delayLongPress={800}
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={`${title}${year ? `，${year} 年` : ""}${rate ? `，评分 ${rate}` : ""}`}
+          accessibilityHint="点按进入详情，长按删除播放记录"
         >
           <View style={styles.card}>
             <Image source={{ uri: api.getImageProxyUrl(poster) }} style={styles.poster} />

@@ -52,12 +52,11 @@ const TabletSidebarNavigator: React.FC<TabletSidebarNavigatorProps> = ({
   };
 
   const handleItemPress = (route: string) => {
-    if (route === '/') {
-      router.push('/');
-    } else {
-      router.push(route as any);
+    if (pathname !== route) {
+      // 使用 navigate 复用已有页面，避免 push 造成返回栈无限增长
+      router.navigate(route as any);
     }
-    
+
     // 在竖屏模式下，导航后自动折叠侧边栏
     if (isPortrait && !controlledCollapsed) {
       setInternalCollapsed(true);
@@ -96,6 +95,10 @@ const TabletSidebarNavigator: React.FC<TabletSidebarNavigatorProps> = ({
                 style={[dynamicStyles.sidebarItem, isActive && dynamicStyles.activeSidebarItem]}
                 onPress={() => handleItemPress(item.route)}
                 activeOpacity={0.7}
+                accessible
+                accessibilityRole="tab"
+                accessibilityLabel={item.label}
+                accessibilityState={{ selected: isActive }}
               >
                 <IconComponent
                   size={20}
@@ -128,6 +131,9 @@ const TabletSidebarNavigator: React.FC<TabletSidebarNavigatorProps> = ({
             onPress={handleToggleCollapse}
             style={dynamicStyles.toggleButton}
             activeOpacity={0.7}
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={collapsed ? "展开侧边栏" : "收起侧边栏"}
           >
             {collapsed ? (
               <Menu size={20} color="#ccc" />

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useImperativeHandle, forwardRef } from "react";
 import { View, TextInput, StyleSheet, Animated } from "react-native";
-import { useTVEventHandler } from "react-native";
+import { useTvKeyHandler } from "@/hooks/useTvKeyHandler";
 import { ThemedText } from "@/components/ThemedText";
 import { SettingsSection } from "./SettingsSection";
 import { useSettingsStore } from "@/stores/settingsStore";
@@ -58,7 +58,7 @@ export const LiveStreamSection = forwardRef<LiveStreamSectionRef, LiveStreamSect
       [isSectionFocused]
     );
 
-    useTVEventHandler(handleTVEvent);
+    useTvKeyHandler(handleTVEvent);
 
     return (
       <SettingsSection focusable onFocus={handleSectionFocus} onBlur={handleSectionBlur}>

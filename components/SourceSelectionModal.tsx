@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, StyleSheet, Modal, FlatList } from "react-native";
+import { View, Text, StyleSheet, Modal, FlatList, useWindowDimensions } from "react-native";
 import { StyledButton } from "./StyledButton";
 import useDetailStore from "@/stores/detailStore";
 import usePlayerStore from "@/stores/playerStore";
@@ -8,8 +8,16 @@ import Logger from '@/utils/Logger';
 const logger = Logger.withTag('SourceSelectionModal');
 
 export const SourceSelectionModal: React.FC = () => {
-  const { showSourceModal, setShowSourceModal, loadVideo, currentEpisodeIndex, status } = usePlayerStore();
-  const { searchResults, detail, setDetail } = useDetailStore();
+  const showSourceModal = usePlayerStore((state) => state.showSourceModal);
+  const setShowSourceModal = usePlayerStore((state) => state.setShowSourceModal);
+  const loadVideo = usePlayerStore((state) => state.loadVideo);
+  const currentEpisodeIndex = usePlayerStore((state) => state.currentEpisodeIndex);
+  const status = usePlayerStore((state) => state.status);
+  const searchResults = useDetailStore((state) => state.searchResults);
+  const detail = useDetailStore((state) => state.detail);
+  const setDetail = useDetailStore((state) => state.setDetail);
+  const { width } = useWindowDimensions();
+  const modalWidth = Math.min(600, width * 0.92);
 
   const onSelectSource = (index: number) => {
     logger.debug("onSelectSource", index, searchResults[index].source, detail?.source);
@@ -36,8 +44,8 @@ export const SourceSelectionModal: React.FC = () => {
 
   return (
     <Modal visible={showSourceModal} transparent={true} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.modalContainer}>
-        <View style={styles.modalContent}>
+      <View style={styles.modalContainer} accessibilityViewIsModal accessibilityLabel="选择播放源">
+        <View style={[styles.modalContent, { width: modalWidth }]}>
           <Text style={styles.modalTitle}>选择播放源</Text>
           <FlatList
             data={searchResults}
@@ -69,7 +77,6 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   modalContent: {
-    width: 600,
     height: "100%",
     backgroundColor: "rgba(0, 0, 0, 0.85)",
     padding: 20,

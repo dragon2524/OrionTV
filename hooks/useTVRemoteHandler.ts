@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from "react";
-import { useTVEventHandler, HWEvent } from "react-native";
+import { HWEvent } from "react-native";
 import usePlayerStore from "@/stores/playerStore";
+import { useTvKeyHandler } from "@/hooks/useTvKeyHandler";
 
 const SEEK_STEP = 20 * 1000; // 快进/快退的时间步长（毫秒）
 
@@ -12,10 +13,22 @@ const CONTROLS_TIMEOUT = 5000;
  * @returns onScreenPress - 一个函数，用于处理屏幕点击事件，以显示控件并重置定时器。
  */
 export const useTVRemoteHandler = () => {
-  const { showControls, setShowControls, showEpisodeModal, togglePlayPause, seek } = usePlayerStore();
+  const showControls = usePlayerStore((state) => state.showControls);
+  const showEpisodeModal = usePlayerStore((state) => state.showEpisodeModal);
+  const setShowControls = usePlayerStore((state) => state.setShowControls);
+  const togglePlayPause = usePlayerStore((state) => state.togglePlayPause);
+  const seek = usePlayerStore((state) => state.seek);
 
   const controlsTimer = useRef<NodeJS.Timeout | null>(null);
   const fastForwardIntervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  // 统一停止长按快进/快退，避免按键抬起事件丢失后定时器一直触发 seek
+  const stopFastSeeking = useCallback(() => {
+    if (fastForwardIntervalRef.current) {
+      clearInterval(fastForwardIntervalRef.current);
+      fastForwardIntervalRef.current = null;
+    }
+  }, []);
 
   // 重置或启动隐藏控件的定时器
   const resetTimer = useCallback(() => {
@@ -51,25 +64,28 @@ export const useTVRemoteHandler = () => {
   // 组件卸载时清除快进定时器
   useEffect(() => {
     return () => {
-      if (fastForwardIntervalRef.current) {
-        clearInterval(fastForwardIntervalRef.current);
-      }
+      stopFastSeeking();
     };
-  }, []);
+  }, [stopFastSeeking]);
+
+  // 弹窗打开或控制条显示时立即停止长按快进（此时按键语义已切换）
+  useEffect(() => {
+    if (showEpisodeModal || showControls) {
+      stopFastSeeking();
+    }
+  }, [showEpisodeModal, showControls, stopFastSeeking]);
 
   // 处理遥控器事件
   const handleTVEvent = useCallback(
     (event: HWEvent) => {
       if (showEpisodeModal) {
+        stopFastSeeking();
         return;
       }
 
       if (event.eventType === "longRight" || event.eventType === "longLeft") {
         if (event.eventKeyAction === 1) {
-          if (fastForwardIntervalRef.current) {
-            clearInterval(fastForwardIntervalRef.current);
-            fastForwardIntervalRef.current = null;
-          }
+          stopFastSeeking();
         }
       }
 
@@ -78,6 +94,7 @@ export const useTVRemoteHandler = () => {
       if (showControls) {
         // 如果控制条已显示，则不处理后台的快进/快退等操作
         // 避免与控制条上的按钮焦点冲突
+        stopFastSeeking();
         return;
       }
 
@@ -112,10 +129,10 @@ export const useTVRemoteHandler = () => {
           break;
       }
     },
-    [showControls, showEpisodeModal, setShowControls, resetTimer, togglePlayPause, seek]
+    [showControls, showEpisodeModal, setShowControls, resetTimer, togglePlayPause, seek, stopFastSeeking]
   );
 
-  useTVEventHandler(handleTVEvent);
+  useTvKeyHandler(handleTVEvent);
 
   // 处理屏幕点击事件
   const onScreenPress = () => {

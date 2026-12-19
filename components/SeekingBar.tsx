@@ -20,13 +20,17 @@ const formatTime = (milliseconds: number) => {
 };
 
 export const SeekingBar = () => {
-  const { isSeeking, seekPosition, status } = usePlayerStore();
+  const isSeeking = usePlayerStore((state) => state.isSeeking);
+  const seekPosition = usePlayerStore((state) => state.seekPosition);
+  // 只在拖动时订阅时长，避免播放过程中每帧状态更新触发重渲染
+  const durationMillis = usePlayerStore((state) =>
+    state.isSeeking && state.status?.isLoaded ? state.status.durationMillis ?? 0 : 0
+  );
 
-  if (!isSeeking || !status?.isLoaded) {
+  if (!isSeeking || !durationMillis) {
     return null;
   }
 
-  const durationMillis = status.durationMillis || 0;
   const currentPositionMillis = seekPosition * durationMillis;
 
   return (

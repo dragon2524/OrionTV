@@ -29,6 +29,19 @@
           }
         }
       ],
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#000000",
+          "image": "./assets/images/icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "dark": {
+            "backgroundColor": "#000000",
+            "image": "./assets/images/icon.png"
+          }
+        }
+      ],
       "expo-router"
     ],
     "experiments": {
@@ -40,7 +53,7 @@
     "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "dark",
     "assetBundlePatterns": [
-      "**/*"
+      "assets/**/*"
     ],
     "android": {
       "package": "com.oriontv",

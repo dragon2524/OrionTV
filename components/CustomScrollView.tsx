@@ -1,8 +1,8 @@
-import React, { useCallback } from "react";
-import { View, StyleSheet, ScrollView, ActivityIndicator } from "react-native";
+import React, { useCallback, useMemo } from "react";
+import { View, StyleSheet, FlatList, ActivityIndicator } from "react-native";
 import { ThemedText } from "@/components/ThemedText";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
-import { getCommonResponsiveStyles } from "@/utils/ResponsiveStyles";
+import { useCommonResponsiveStyles } from "@/utils/ResponsiveStyles";
 
 interface CustomScrollViewProps {
   data: any[];
@@ -30,22 +30,54 @@ const CustomScrollView: React.FC<CustomScrollViewProps> = ({
   ListFooterComponent,
 }) => {
   const responsiveConfig = useResponsiveLayout();
-  const commonStyles = getCommonResponsiveStyles(responsiveConfig);
-  
+  const commonStyles = useCommonResponsiveStyles();
+  const { spacing, cardWidth } = responsiveConfig;
+
   // 使用响应式列数，如果没有明确指定的话
   const effectiveColumns = numColumns || responsiveConfig.columns;
 
-  const handleScroll = useCallback(
-    ({ nativeEvent }: { nativeEvent: any }) => {
-      const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
-      const isCloseToBottom = layoutMeasurement.height + contentOffset.y >= contentSize.height - loadMoreThreshold;
-
-      if (isCloseToBottom && !loadingMore && onEndReached) {
-        onEndReached();
-      }
-    },
-    [onEndReached, loadingMore, loadMoreThreshold]
+  const dynamicStyles = useMemo(
+    () =>
+      StyleSheet.create({
+        listContent: {
+          paddingBottom: spacing * 2,
+          paddingHorizontal: spacing / 2,
+        },
+        rowContainer: {
+          flexDirection: "row",
+          marginBottom: spacing,
+        },
+        fullRowContainer: {
+          justifyContent: "space-between",
+        },
+        partialRowContainer: {
+          justifyContent: "flex-start",
+        },
+        itemContainer: {
+          width: cardWidth,
+        },
+        itemWithMargin: {
+          width: cardWidth,
+          marginRight: spacing,
+        },
+      }),
+    [spacing, cardWidth]
   );
+
+  // 按行分组后交给 FlatList 虚拟化渲染，避免一次性挂载全部卡片。
+  const rows = useMemo(() => {
+    const result: any[][] = [];
+    for (let i = 0; i < data.length; i += effectiveColumns) {
+      result.push(data.slice(i, i + effectiveColumns));
+    }
+    return result;
+  }, [data, effectiveColumns]);
+
+  const handleEndReached = useCallback(() => {
+    if (!loadingMore && onEndReached) {
+      onEndReached();
+    }
+  }, [onEndReached, loadingMore]);
 
   const renderFooter = () => {
     if (ListFooterComponent) {
@@ -74,7 +106,7 @@ const CustomScrollView: React.FC<CustomScrollViewProps> = ({
   if (error) {
     return (
       <View style={commonStyles.center}>
-        <ThemedText type="subtitle" style={{ padding: responsiveConfig.spacing }}>
+        <ThemedText type="subtitle" style={{ padding: spacing }}>
           {error}
         </ThemedText>
       </View>
@@ -89,81 +121,46 @@ const CustomScrollView: React.FC<CustomScrollViewProps> = ({
     );
   }
 
-  // 将数据按行分组
-  const groupItemsByRow = (items: any[], columns: number) => {
-    const rows = [];
-    for (let i = 0; i < items.length; i += columns) {
-      rows.push(items.slice(i, i + columns));
-    }
-    return rows;
-  };
-
-  const rows = groupItemsByRow(data, effectiveColumns);
-
-  // 动态样式
-  const dynamicStyles = StyleSheet.create({
-    listContent: {
-      paddingBottom: responsiveConfig.spacing * 2,
-      paddingHorizontal: responsiveConfig.spacing / 2,
-    },
-    rowContainer: {
-      flexDirection: "row",
-      marginBottom: responsiveConfig.spacing,
-    },
-    fullRowContainer: {
-      justifyContent: "space-between",
-    },
-    partialRowContainer: {
-      justifyContent: "flex-start",
-    },
-    itemContainer: {
-      width: responsiveConfig.cardWidth,
-    },
-    itemWithMargin: {
-      width: responsiveConfig.cardWidth,
-      marginRight: responsiveConfig.spacing,
-    },
-  });
-
   return (
-    <ScrollView 
-      contentContainerStyle={dynamicStyles.listContent} 
-      onScroll={handleScroll} 
-      scrollEventThrottle={16}
-      showsVerticalScrollIndicator={responsiveConfig.deviceType !== 'tv'}
-    >
-      {data.length > 0 ? (
-        <>
-          {rows.map((row, rowIndex) => {
-            const isFullRow = row.length === effectiveColumns;
-            const rowStyle = isFullRow ? dynamicStyles.fullRowContainer : dynamicStyles.partialRowContainer;
-            
-            return (
-              <View key={rowIndex} style={[dynamicStyles.rowContainer, rowStyle]}>
-                {row.map((item, itemIndex) => {
-                  const actualIndex = rowIndex * effectiveColumns + itemIndex;
-                  const isLastItemInPartialRow = !isFullRow && itemIndex === row.length - 1;
-                  const itemStyle = isLastItemInPartialRow ? dynamicStyles.itemContainer : dynamicStyles.itemWithMargin;
-                  
-                  return (
-                    <View key={actualIndex} style={isFullRow ? dynamicStyles.itemContainer : itemStyle}>
-                      {renderItem({ item, index: actualIndex })}
-                    </View>
-                  );
-                })}
-              </View>
-            );
-          })}
-          {renderFooter()}
-        </>
-      ) : (
-        <View style={commonStyles.center}>
-          <ThemedText>{emptyMessage}</ThemedText>
-        </View>
-      )}
-    </ScrollView>
-  );
+    <FlatList
+      key={`grid-${effectiveColumns}`}
+      data={rows}
+      keyExtractor={(_, rowIndex) => `row-${rowIndex}`}
+      contentContainerStyle={dynamicStyles.listContent}
+      onEndReached={handleEndReached}
+      onEndReachedThreshold={Math.max(0.1, loadMoreThreshold / 600)}
+      initialNumToRender={8}
+      maxToRenderPerBatch={8}
+      windowSize={5}
+      removeClippedSubviews={false}
+      showsVerticalScrollIndicator={responsiveConfig.deviceType !== "tv"}
+      ListFooterComponent={renderFooter()}
+      renderItem={({ item: row, index: rowIndex }) => {
+        const isFullRow = row.length === effectiveColumns;
 
+        return (
+          <View
+            style={[
+              dynamicStyles.rowContainer,
+              isFullRow ? dynamicStyles.fullRowContainer : dynamicStyles.partialRowContainer,
+            ]}
+          >
+            {row.map((item, itemIndex) => {
+              const actualIndex = rowIndex * effectiveColumns + itemIndex;
+              const isLastItemInPartialRow = !isFullRow && itemIndex === row.length - 1;
+              const itemStyle = isLastItemInPartialRow ? dynamicStyles.itemContainer : dynamicStyles.itemWithMargin;
+
+              return (
+                <View key={actualIndex} style={isFullRow ? dynamicStyles.itemContainer : itemStyle}>
+                  {renderItem({ item, index: actualIndex })}
+                </View>
+              );
+            })}
+          </View>
+        );
+      }}
+    />
+  );
 };
 
 export default CustomScrollView;
