@@ -1,7 +1,9 @@
-import React, { useRef, useState, useEffect } from "react";
+import React, { useRef, useState, useEffect, useCallback } from "react";
 import { View, StyleSheet, Text, ActivityIndicator } from "react-native";
 import { Video, ResizeMode, AVPlaybackStatus } from "expo-av";
 import { useKeepAwake } from "expo-keep-awake";
+import { StyledButton } from "@/components/StyledButton";
+import { reportPlaybackError } from "@/services/errorReporter";
 
 interface LivePlayerProps {
   streamUrl: string | null;
@@ -15,8 +17,15 @@ export default function LivePlayer({ streamUrl, channelTitle, onPlaybackStatusUp
   const video = useRef<Video>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isTimeout, setIsTimeout] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   useKeepAwake();
+
+  const handleRetry = useCallback(() => {
+    setIsTimeout(false);
+    setIsLoading(true);
+    setReloadKey((key) => key + 1);
+  }, []);
 
   useEffect(() => {
     if (timeoutRef.current) {
@@ -27,6 +36,13 @@ export default function LivePlayer({ streamUrl, channelTitle, onPlaybackStatusUp
       setIsLoading(true);
       setIsTimeout(false);
       timeoutRef.current = setTimeout(() => {
+        reportPlaybackError({
+          stage: "live",
+          kind: "other",
+          message: `live stream timeout after ${PLAYBACK_TIMEOUT}ms`,
+          url: streamUrl,
+          source: channelTitle ?? undefined,
+        });
         setIsTimeout(true);
         setIsLoading(false);
       }, PLAYBACK_TIMEOUT);
@@ -40,7 +56,7 @@ export default function LivePlayer({ streamUrl, channelTitle, onPlaybackStatusUp
         clearTimeout(timeoutRef.current);
       }
     };
-  }, [streamUrl]);
+  }, [streamUrl, channelTitle, reloadKey]);
 
   const handlePlaybackStatusUpdate = (status: AVPlaybackStatus) => {
     if (status.isLoaded) {
@@ -77,6 +93,7 @@ export default function LivePlayer({ streamUrl, channelTitle, onPlaybackStatusUp
     return (
       <View style={styles.container}>
         <Text style={styles.messageText}>加载失败，请重试</Text>
+        <StyledButton text="重试" onPress={handleRetry} variant="primary" style={styles.retryButton} />
       </View>
     );
   }
@@ -84,6 +101,7 @@ export default function LivePlayer({ streamUrl, channelTitle, onPlaybackStatusUp
   return (
     <View style={styles.container}>
       <Video
+        key={reloadKey}
         ref={video}
         style={styles.video}
         source={{
@@ -93,6 +111,13 @@ export default function LivePlayer({ streamUrl, channelTitle, onPlaybackStatusUp
         shouldPlay
         onPlaybackStatusUpdate={handlePlaybackStatusUpdate}
         onError={(e) => {
+          reportPlaybackError({
+            stage: "live",
+            kind: "other",
+            message: `live stream error: ${String((e as any)?.error ?? e).slice(0, 120)}`,
+            url: streamUrl,
+            source: channelTitle ?? undefined,
+          });
           setIsTimeout(true);
           setIsLoading(false);
         }}
@@ -139,6 +164,10 @@ const styles = StyleSheet.create({
     color: "#fff",
     fontSize: 16,
     marginTop: 10,
+  },
+  retryButton: {
+    marginTop: 16,
+    minWidth: 120,
   },
   loadingOverlay: {
     ...StyleSheet.absoluteFillObject,

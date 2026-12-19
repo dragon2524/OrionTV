@@ -37,7 +37,7 @@ export const SpeedSelectionModal: React.FC = () => {
 
   return (
     <Modal visible={showSpeedModal} transparent={true} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.modalContainer}>
+      <View style={styles.modalContainer} accessibilityViewIsModal accessibilityLabel="选择播放速度">
         <View style={[styles.modalContent, { width: modalWidth }]}>
           <Text style={styles.modalTitle}>播放速度</Text>
           <FlatList

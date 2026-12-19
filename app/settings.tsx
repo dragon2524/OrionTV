@@ -13,6 +13,7 @@ import { APIConfigSection } from "@/components/settings/APIConfigSection";
 import { LiveStreamSection } from "@/components/settings/LiveStreamSection";
 import { RemoteInputSection } from "@/components/settings/RemoteInputSection";
 import { UpdateSection } from "@/components/settings/UpdateSection";
+import { DiagnosticsSection } from "@/components/settings/DiagnosticsSection";
 // import { VideoSourceSection } from "@/components/settings/VideoSourceSection";
 import Toast from "react-native-toast-message";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
@@ -142,6 +143,10 @@ export default function SettingsScreen() {
     Platform.OS === "android" && {
       component: <UpdateSection />,
       key: "update",
+    },
+    {
+      component: <DiagnosticsSection />,
+      key: "diagnostics",
     },
   ].filter(Boolean);
 

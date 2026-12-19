@@ -3,6 +3,7 @@ import Toast from "react-native-toast-message";
 import { AVPlaybackStatus, Video } from "expo-av";
 import { RefObject } from "react";
 import { PlayRecord, PlayRecordManager, PlayerSettingsManager } from "@/services/storage";
+import { reportPlaybackError } from "@/services/errorReporter";
 import useDetailStore, { episodesSelectorBySource } from "./detailStore";
 import Logger from '@/utils/Logger';
 
@@ -503,6 +504,15 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
     const detailStoreState = useDetailStore.getState();
     const { detail } = detailStoreState;
     const { currentEpisodeIndex } = get();
+
+    reportPlaybackError({
+      stage: "video",
+      kind: errorType,
+      message: "video playback error",
+      url: failedUrl,
+      source: detail?.source,
+      episodeIndex: currentEpisodeIndex,
+    });
     
     if (!detail) {
       logger.error(`[VIDEO_ERROR] Cannot fallback - no detail available`);
@@ -520,6 +530,14 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
     
     if (!fallbackSource) {
       logger.error(`[VIDEO_ERROR] No fallback sources available for episode ${currentEpisodeIndex + 1}`);
+      reportPlaybackError({
+        stage: "fallback",
+        kind: errorType,
+        message: "no fallback source available",
+        url: failedUrl,
+        source: currentSource,
+        episodeIndex: currentEpisodeIndex,
+      });
       Toast.show({ 
         type: "error", 
         text1: "播放失败", 

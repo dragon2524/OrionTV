@@ -68,6 +68,10 @@ const MobileTabContainer: React.FC<MobileTabContainerProps> = ({ children }) => 
               style={[dynamicStyles.tab, isActive && dynamicStyles.activeTab]}
               onPress={() => handleTabPress(tab.route)}
               activeOpacity={0.7}
+              accessible
+              accessibilityRole="tab"
+              accessibilityLabel={tab.label}
+              accessibilityState={{ selected: isActive }}
             >
               <IconComponent
                 size={20}

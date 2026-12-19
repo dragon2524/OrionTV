@@ -19,6 +19,7 @@ import usePlayerStore, { selectCurrentEpisode } from "@/stores/playerStore";
 import { useResponsiveLayout } from "@/hooks/useResponsiveLayout";
 import { useVideoHandlers } from "@/hooks/useVideoHandlers";
 import Logger from '@/utils/Logger';
+import { reportPlaybackError } from "@/services/errorReporter";
 
 const logger = Logger.withTag('PlayScreen');
 
@@ -249,6 +250,15 @@ export default function PlayScreen() {
     if (isLoading && !loadError) {
       timeoutId = setTimeout(() => {
         if (usePlayerStore.getState().isLoading) {
+          const playerState = usePlayerStore.getState();
+          reportPlaybackError({
+            stage: "timeout",
+            kind: "other",
+            message: `load timeout after ${LOAD_TIMEOUT}ms`,
+            url: playerState.episodes[playerState.currentEpisodeIndex]?.url,
+            source: useDetailStore.getState().detail?.source,
+            episodeIndex: playerState.currentEpisodeIndex,
+          });
           usePlayerStore.setState({ isLoading: false });
           setLoadError("视频加载超时，可能是网络或播放源不可用。");
         }

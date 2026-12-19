@@ -44,7 +44,7 @@ export const SourceSelectionModal: React.FC = () => {
 
   return (
     <Modal visible={showSourceModal} transparent={true} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.modalContainer}>
+      <View style={styles.modalContainer} accessibilityViewIsModal accessibilityLabel="选择播放源">
         <View style={[styles.modalContent, { width: modalWidth }]}>
           <Text style={styles.modalTitle}>选择播放源</Text>
           <FlatList

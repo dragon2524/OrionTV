@@ -37,7 +37,7 @@ export const EpisodeSelectionModal: React.FC<EpisodeSelectionModalProps> = () =>
 
   return (
     <Modal visible={showEpisodeModal} transparent={true} animationType="slide" onRequestClose={onClose}>
-      <View style={styles.modalContainer}>
+      <View style={styles.modalContainer} accessibilityViewIsModal accessibilityLabel="选择剧集">
         <View style={[styles.modalContent, { width: modalWidth }]}>
           <Text style={styles.modalTitle}>选择剧集</Text>
 

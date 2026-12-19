@@ -95,6 +95,10 @@ const TabletSidebarNavigator: React.FC<TabletSidebarNavigatorProps> = ({
                 style={[dynamicStyles.sidebarItem, isActive && dynamicStyles.activeSidebarItem]}
                 onPress={() => handleItemPress(item.route)}
                 activeOpacity={0.7}
+                accessible
+                accessibilityRole="tab"
+                accessibilityLabel={item.label}
+                accessibilityState={{ selected: isActive }}
               >
                 <IconComponent
                   size={20}
@@ -127,6 +131,9 @@ const TabletSidebarNavigator: React.FC<TabletSidebarNavigatorProps> = ({
             onPress={handleToggleCollapse}
             style={dynamicStyles.toggleButton}
             activeOpacity={0.7}
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={collapsed ? "展开侧边栏" : "收起侧边栏"}
           >
             {collapsed ? (
               <Menu size={20} color="#ccc" />

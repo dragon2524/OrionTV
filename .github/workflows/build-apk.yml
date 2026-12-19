@@ -1,21 +1,37 @@
-name: Build Android APK
+name: Build Android APK / AAB
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（如 1.3.9），留空则使用 package.json 中的版本"
+        required: false
+      version_code:
+        description: "versionCode（必须递增），留空则使用本次 run number"
+        required: false
+      build_aab:
+        description: "同时构建 AAB（用于 Google Play 上传）"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
 
 jobs:
   direct_build:
-    name: Build Android TV APK
+    name: Build Android TV release
     runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Set up Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
           node-version: 18
           cache: "yarn"
@@ -32,12 +48,32 @@ jobs:
       - name: Unit tests
         run: yarn test-ci
 
-      - name: Get version from package.json
-        id: package-version
-        run: echo "version=$(node -p "require('./package.json').version")" >> $GITHUB_OUTPUT
+      - name: Resolve version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          VERSION_NAME="${INPUT_VERSION:-$(node -p "require('./package.json').version")}"
+          VERSION_CODE="${INPUT_VERSION_CODE:-$RUN_NUMBER}"
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "本次构建版本：$VERSION_NAME ($VERSION_CODE)"
+
+      - name: Restore release keystore
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Warn when signing secrets are missing
+        if: env.ANDROID_KEYSTORE_BASE64 == ''
+        run: |
+          echo "::warning::未配置 ANDROID_KEYSTORE_BASE64，本次产物将使用 debug 签名，仅可用于内部测试。"
 
       - name: Setup JDK
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v4
         with:
           distribution: "zulu"
           java-version: "17"
@@ -45,22 +81,43 @@ jobs:
       - name: Prebuild TV App
         run: yarn prebuild
 
-      - name: Build TV APK
-        run: yarn build
+      - name: Configure signing & version
+        env:
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: node scripts/configure-android-release.js
 
-      - name: Rename APK file
+      - name: Build TV APK
+        run: cd android && ./gradlew assembleRelease --no-daemon
+
+      - name: Build TV AAB
+        if: ${{ inputs.build_aab }}
+        run: cd android && ./gradlew bundleRelease --no-daemon
+
+      - name: Collect artifacts
         run: |
           mkdir -p artifacts
-          cp android/app/build/outputs/apk/release/app-release.apk artifacts/orionTV.${{ steps.package-version.outputs.version }}.apk
+          cp android/app/build/outputs/apk/release/app-release.apk "artifacts/orionTV.${{ steps.version.outputs.name }}.apk"
+          if [ -f android/app/build/outputs/bundle/release/app-release.aab ]; then
+            cp android/app/build/outputs/bundle/release/app-release.aab "artifacts/orionTV.${{ steps.version.outputs.name }}.aab"
+          fi
+          ls -lh artifacts
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: oriontv-android-${{ steps.version.outputs.name }}
+          path: artifacts/*
+          retention-days: 14
 
       - name: Create Release and Upload APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ steps.package-version.outputs.version }}
-          name: Release v${{ steps.package-version.outputs.version }}
-          body: Automated release for version v${{ steps.package-version.outputs.version }}.
+          tag_name: v${{ steps.version.outputs.name }}
+          name: Release v${{ steps.version.outputs.name }}
+          body: Automated release for version v${{ steps.version.outputs.name }} (versionCode ${{ steps.version.outputs.code }}).
           draft: false
           prerelease: false
-          files: artifacts/orionTV.${{ steps.package-version.outputs.version }}.apk
+          files: artifacts/orionTV.${{ steps.version.outputs.name }}.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

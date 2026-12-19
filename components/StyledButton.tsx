@@ -14,7 +14,20 @@ interface StyledButtonProps extends PressableProps {
 }
 
 export const StyledButton = forwardRef<View, StyledButtonProps>(
-  ({ children, text, variant = "default", isSelected = false, style, textStyle, ...rest }, ref) => {
+  (
+    {
+      children,
+      text,
+      variant = "default",
+      isSelected = false,
+      style,
+      textStyle,
+      accessibilityLabel,
+      accessibilityState,
+      ...rest
+    },
+    ref
+  ) => {
     const [isFocused, setIsFocused] = React.useState(false);
     const animationStyle = useButtonAnimation(isFocused);
 
@@ -25,6 +38,14 @@ export const StyledButton = forwardRef<View, StyledButtonProps>(
           ref={ref}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel ?? (typeof text === "string" ? text : undefined)}
+          accessibilityState={{
+            selected: isSelected,
+            ...(rest.disabled ? { disabled: true } : null),
+            ...accessibilityState,
+          }}
           style={({ focused }) => [
             styles.button,
             variantStyles[variant].button,
