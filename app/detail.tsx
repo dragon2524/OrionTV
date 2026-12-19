@@ -1,5 +1,5 @@
-import React, { useEffect } from "react";
-import { View, Text, StyleSheet, Image, ScrollView, ActivityIndicator } from "react-native";
+import React, { useEffect, useMemo } from "react";
+import { View, Text, StyleSheet, Image, ScrollView, ActivityIndicator, FlatList } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { ThemedView } from "@/components/ThemedView";
 import { ThemedText } from "@/components/ThemedText";
@@ -20,6 +20,19 @@ export default function DetailScreen() {
   const responsiveConfig = useResponsiveLayout();
   const commonStyles = useCommonResponsiveStyles();
   const { deviceType, spacing } = responsiveConfig;
+
+  // 动态样式（依赖设备类型与间距，仅在变化时重建）
+  const dynamicStyles = useMemo(() => createResponsiveStyles(deviceType, spacing), [deviceType, spacing]);
+  const isMobileLayout = deviceType === "mobile";
+
+  // 剧集网格列数：按屏幕宽度计算，保证在 TV 大屏与手机竖屏下都保持合理密度
+  const episodeColumns = useMemo(() => {
+    const minCellWidth = isMobileLayout ? 88 : 112;
+    const availableWidth = responsiveConfig.screenWidth - spacing * 2;
+    return Math.min(16, Math.max(3, Math.floor(availableWidth / minCellWidth)));
+  }, [isMobileLayout, responsiveConfig.screenWidth, spacing]);
+
+  const episodeItemWidth = Math.floor((responsiveConfig.screenWidth - spacing * 2) / episodeColumns);
 
   const {
     detail,
@@ -102,14 +115,36 @@ export default function DetailScreen() {
     );
   }
 
-  // 动态样式
-  const dynamicStyles = createResponsiveStyles(deviceType, spacing);
+  const renderSourceItem = ({ item, index }: { item: (typeof searchResults)[number]; index: number }) => {
+    const isSelected = detail?.source === item.source;
+    return (
+      <StyledButton
+        onPress={() => setDetail(item)}
+        hasTVPreferredFocus={index === 0}
+        isSelected={isSelected}
+        style={dynamicStyles.sourceButton}
+      >
+        <ThemedText style={dynamicStyles.sourceButtonText}>{item.source_name}</ThemedText>
+        {item.episodes.length > 1 && (
+          <View style={[dynamicStyles.badge, isSelected && dynamicStyles.selectedBadge]}>
+            <Text style={dynamicStyles.badgeText}>
+              {item.episodes.length > 99 ? "99+" : `${item.episodes.length}`} 集
+            </Text>
+          </View>
+        )}
+        {item.resolution && (
+          <View style={[dynamicStyles.badge, { backgroundColor: "#666" }, isSelected && dynamicStyles.selectedBadge]}>
+            <Text style={dynamicStyles.badgeText}>{item.resolution}</Text>
+          </View>
+        )}
+      </StyledButton>
+    );
+  };
 
-  const renderDetailContent = () => {
-    if (deviceType === 'mobile') {
-      // 移动端垂直布局
-      return (
-        <ScrollView style={dynamicStyles.scrollContainer}>
+  const header = (
+    <>
+      {isMobileLayout ? (
+        <>
           {/* 海报和基本信息 */}
           <View style={dynamicStyles.mobileTopContainer}>
             <Image source={{ uri: detail.poster }} style={dynamicStyles.mobilePoster} />
@@ -137,147 +172,87 @@ export default function DetailScreen() {
           <View style={dynamicStyles.descriptionContainer}>
             <ThemedText style={dynamicStyles.description}>{detail.desc}</ThemedText>
           </View>
+        </>
+      ) : (
+        <View style={dynamicStyles.topContainer}>
+          <Image source={{ uri: detail.poster }} style={dynamicStyles.poster} />
+          <View style={dynamicStyles.infoContainer}>
+            <View style={dynamicStyles.titleContainer}>
+              <ThemedText style={dynamicStyles.title} numberOfLines={1} ellipsizeMode="tail">
+                {detail.title}
+              </ThemedText>
+              <StyledButton onPress={toggleFavorite} variant="ghost" style={dynamicStyles.favoriteButton}>
+                <FontAwesome name={isFavorited ? "heart" : "heart-o"} size={24} color={isFavorited ? "#feff5f" : "#ccc"} />
+              </StyledButton>
+            </View>
+            <View style={dynamicStyles.metaContainer}>
+              <ThemedText style={dynamicStyles.metaText}>{detail.year}</ThemedText>
+              <ThemedText style={dynamicStyles.metaText}>{detail.type_name}</ThemedText>
+            </View>
 
-          {/* 播放源 */}
-          <View style={dynamicStyles.sourcesContainer}>
-            <View style={dynamicStyles.sourcesTitleContainer}>
-              <ThemedText style={dynamicStyles.sourcesTitle}>播放源 ({searchResults.length})</ThemedText>
-              {!allSourcesLoaded && <ActivityIndicator style={{ marginLeft: 10 }} />}
-            </View>
-            <View style={dynamicStyles.sourceList}>
-              {searchResults.map((item, index) => {
-                const isSelected = detail?.source === item.source;
-                return (
-                  <StyledButton
-                    key={index}
-                    onPress={() => setDetail(item)}
-                    isSelected={isSelected}
-                    style={dynamicStyles.sourceButton}
-                  >
-                    <ThemedText style={dynamicStyles.sourceButtonText}>{item.source_name}</ThemedText>
-                    {item.episodes.length > 1 && (
-                      <View style={[dynamicStyles.badge, isSelected && dynamicStyles.selectedBadge]}>
-                        <Text style={dynamicStyles.badgeText}>
-                          {item.episodes.length > 99 ? "99+" : `${item.episodes.length}`} 集
-                        </Text>
-                      </View>
-                    )}
-                    {item.resolution && (
-                      <View style={[dynamicStyles.badge, { backgroundColor: "#666" }, isSelected && dynamicStyles.selectedBadge]}>
-                        <Text style={dynamicStyles.badgeText}>{item.resolution}</Text>
-                      </View>
-                    )}
-                  </StyledButton>
-                );
-              })}
-            </View>
+            <ScrollView style={dynamicStyles.descriptionScrollView}>
+              <ThemedText style={dynamicStyles.description}>{detail.desc}</ThemedText>
+            </ScrollView>
           </View>
+        </View>
+      )}
 
-          {/* 剧集列表 */}
-          <View style={dynamicStyles.episodesContainer}>
-            <ThemedText style={dynamicStyles.episodesTitle}>播放列表</ThemedText>
-            <View style={dynamicStyles.episodeList}>
-              {detail.episodes.map((episode, index) => (
-                <StyledButton
-                  key={index}
-                  style={dynamicStyles.episodeButton}
-                  onPress={() => handlePlay(index)}
-                  text={`第 ${index + 1} 集`}
-                  textStyle={dynamicStyles.episodeButtonText}
-                />
-              ))}
-            </View>
-          </View>
-        </ScrollView>
-      );
-    } else {
-      // 平板和TV端水平布局
-      return (
-        <ScrollView style={dynamicStyles.scrollContainer}>
-          <View style={dynamicStyles.topContainer}>
-            <Image source={{ uri: detail.poster }} style={dynamicStyles.poster} />
-            <View style={dynamicStyles.infoContainer}>
-              <View style={dynamicStyles.titleContainer}>
-                <ThemedText style={dynamicStyles.title} numberOfLines={1} ellipsizeMode="tail">
-                  {detail.title}
-                </ThemedText>
-                <StyledButton onPress={toggleFavorite} variant="ghost" style={dynamicStyles.favoriteButton}>
-                  <FontAwesome
-                    name={isFavorited ? "heart" : "heart-o"}
-                    size={24}
-                    color={isFavorited ? "#feff5f" : "#ccc"}
-                  />
-                </StyledButton>
-              </View>
-              <View style={dynamicStyles.metaContainer}>
-                <ThemedText style={dynamicStyles.metaText}>{detail.year}</ThemedText>
-                <ThemedText style={dynamicStyles.metaText}>{detail.type_name}</ThemedText>
-              </View>
+      {/* 播放源：横向虚拟化列表，源数量较多时不会一次性挂载全部按钮 */}
+      <View style={dynamicStyles.sourcesContainer}>
+        <View style={dynamicStyles.sourcesTitleContainer}>
+          <ThemedText style={dynamicStyles.sourcesTitle}>
+            {isMobileLayout ? "播放源" : "选择播放源"} 共 {searchResults.length} 个
+          </ThemedText>
+          {!allSourcesLoaded && <ActivityIndicator style={{ marginLeft: 10 }} />}
+        </View>
+        <FlatList
+          horizontal
+          data={searchResults}
+          keyExtractor={(item, index) => `${item.source}-${index}`}
+          renderItem={renderSourceItem}
+          style={dynamicStyles.sourceListWrapper}
+          contentContainerStyle={dynamicStyles.sourceList}
+          showsHorizontalScrollIndicator={false}
+          initialNumToRender={8}
+          windowSize={3}
+        />
+      </View>
 
-              <ScrollView style={dynamicStyles.descriptionScrollView}>
-                <ThemedText style={dynamicStyles.description}>{detail.desc}</ThemedText>
-              </ScrollView>
-            </View>
-          </View>
-
-          <View style={dynamicStyles.bottomContainer}>
-            <View style={dynamicStyles.sourcesContainer}>
-              <View style={dynamicStyles.sourcesTitleContainer}>
-                <ThemedText style={dynamicStyles.sourcesTitle}>选择播放源 共 {searchResults.length} 个</ThemedText>
-                {!allSourcesLoaded && <ActivityIndicator style={{ marginLeft: 10 }} />}
-              </View>
-              <View style={dynamicStyles.sourceList}>
-                {searchResults.map((item, index) => {
-                  const isSelected = detail?.source === item.source;
-                  return (
-                    <StyledButton
-                      key={index}
-                      onPress={() => setDetail(item)}
-                      hasTVPreferredFocus={index === 0}
-                      isSelected={isSelected}
-                      style={dynamicStyles.sourceButton}
-                    >
-                      <ThemedText style={dynamicStyles.sourceButtonText}>{item.source_name}</ThemedText>
-                      {item.episodes.length > 1 && (
-                        <View style={[dynamicStyles.badge, isSelected && dynamicStyles.selectedBadge]}>
-                          <Text style={dynamicStyles.badgeText}>
-                            {item.episodes.length > 99 ? "99+" : `${item.episodes.length}`} 集
-                          </Text>
-                        </View>
-                      )}
-                      {item.resolution && (
-                        <View style={[dynamicStyles.badge, { backgroundColor: "#666" }, isSelected && dynamicStyles.selectedBadge]}>
-                          <Text style={dynamicStyles.badgeText}>{item.resolution}</Text>
-                        </View>
-                      )}
-                    </StyledButton>
-                  );
-                })}
-              </View>
-            </View>
-            <View style={dynamicStyles.episodesContainer}>
-              <ThemedText style={dynamicStyles.episodesTitle}>播放列表</ThemedText>
-              <ScrollView contentContainerStyle={dynamicStyles.episodeList}>
-                {detail.episodes.map((episode, index) => (
-                  <StyledButton
-                    key={index}
-                    style={dynamicStyles.episodeButton}
-                    onPress={() => handlePlay(index)}
-                    text={`第 ${index + 1} 集`}
-                    textStyle={dynamicStyles.episodeButtonText}
-                  />
-                ))}
-              </ScrollView>
-            </View>
-          </View>
-        </ScrollView>
-      );
-    }
-  };
+      {/* 剧集标题 */}
+      <View style={dynamicStyles.episodesHeader}>
+        <ThemedText style={dynamicStyles.episodesTitle}>播放列表 共 {detail.episodes.length} 集</ThemedText>
+      </View>
+    </>
+  );
 
   const content = (
-    <ThemedView style={[commonStyles.container, { paddingTop: deviceType === 'tv' ? 40 : 0 }]}>
-      {renderDetailContent()}
+    <ThemedView style={[commonStyles.container, { paddingTop: deviceType === "tv" ? 40 : 0 }]}>
+      <FlatList
+        key={`episode-grid-${episodeColumns}`}
+        data={detail.episodes}
+        numColumns={episodeColumns}
+        keyExtractor={(_, index) => `episode-${index}`}
+        ListHeaderComponent={header}
+        renderItem={({ index }) => (
+          <StyledButton
+            style={[
+              dynamicStyles.episodeButton,
+              { width: episodeItemWidth - (isMobileLayout ? 6 : 10) },
+            ]}
+            onPress={() => handlePlay(index)}
+            text={`第 ${index + 1} 集`}
+            textStyle={dynamicStyles.episodeButtonText}
+          />
+        )}
+        columnWrapperStyle={dynamicStyles.episodeRow}
+        contentContainerStyle={dynamicStyles.listContent}
+        initialNumToRender={episodeColumns * 4}
+        maxToRenderPerBatch={episodeColumns * 3}
+        updateCellsBatchingPeriod={50}
+        windowSize={7}
+        removeClippedSubviews={false}
+        showsVerticalScrollIndicator={deviceType !== "tv"}
+      />
     </ThemedView>
   );
 
@@ -300,10 +275,6 @@ const createResponsiveStyles = (deviceType: string, spacing: number) => {
   const isMobile = deviceType === 'mobile';
 
   return StyleSheet.create({
-    scrollContainer: {
-      flex: 1,
-    },
-    
     // 移动端专用样式
     mobileTopContainer: {
       paddingHorizontal: spacing,
@@ -378,25 +349,30 @@ const createResponsiveStyles = (deviceType: string, spacing: number) => {
     },
 
     // 播放源和剧集样式
-    bottomContainer: {
-      paddingHorizontal: spacing,
+    listContent: {
+      paddingBottom: spacing * 2,
     },
     sourcesContainer: {
       marginTop: spacing,
+      paddingHorizontal: spacing / 2,
     },
     sourcesTitleContainer: {
       flexDirection: "row",
       alignItems: "center",
       marginBottom: spacing / 2,
+      paddingHorizontal: spacing / 2,
     },
     sourcesTitle: {
       fontSize: isMobile ? 16 : isTablet ? 18 : 20,
       fontWeight: "bold",
       color: 'white',
     },
+    sourceListWrapper: {
+      height: isMobile ? 52 : 68,
+    },
     sourceList: {
       flexDirection: "row",
-      flexWrap: "wrap",
+      alignItems: "center",
     },
     sourceButton: {
       margin: isMobile ? 4 : 8,
@@ -423,9 +399,9 @@ const createResponsiveStyles = (deviceType: string, spacing: number) => {
       backgroundColor: "#4c4c4c",
     },
 
-    episodesContainer: {
+    episodesHeader: {
       marginTop: spacing,
-      paddingBottom: spacing * 2,
+      paddingHorizontal: spacing,
     },
     episodesTitle: {
       fontSize: isMobile ? 16 : isTablet ? 18 : 20,
@@ -433,9 +409,8 @@ const createResponsiveStyles = (deviceType: string, spacing: number) => {
       marginBottom: spacing / 2,
       color: 'white',
     },
-    episodeList: {
-      flexDirection: "row",
-      flexWrap: "wrap",
+    episodeRow: {
+      paddingHorizontal: spacing,
     },
     episodeButton: {
       margin: isMobile ? 3 : 5,

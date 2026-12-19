@@ -3,7 +3,33 @@ import Logger from '@/utils/Logger';
 
 const logger = Logger.withTag('RemoteControl');
 
-const getRemotePageHTML = () => {
+// 访问令牌：随服务启动重新生成，手机必须通过带 token 的地址访问，
+// 避免同一局域网内任意设备直接向电视注入文本。
+const generateAccessToken = (): string => {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+};
+
+const parseRequestUrl = (rawUrl: string): { path: string; token: string | null } => {
+  const queryIndex = rawUrl.indexOf("?");
+  const path = queryIndex === -1 ? rawUrl : rawUrl.slice(0, queryIndex);
+  const query = queryIndex === -1 ? "" : rawUrl.slice(queryIndex + 1);
+
+  let token: string | null = null;
+  query.split("&").forEach((pair) => {
+    const [key, value] = pair.split("=");
+    if (key === "token" && value) {
+      try {
+        token = decodeURIComponent(value);
+      } catch {
+        token = value;
+      }
+    }
+  });
+
+  return { path, token };
+};
+
+const getRemotePageHTML = (token: string) => {
   return `
   <!DOCTYPE html>
   <html>
@@ -27,14 +53,16 @@ const getRemotePageHTML = () => {
       <button onclick="send()">发送</button>
     </div>
     <script>
+      const ACCESS_TOKEN = ${JSON.stringify(token)};
+      const withToken = (path) => path + '?token=' + encodeURIComponent(ACCESS_TOKEN);
       window.addEventListener('DOMContentLoaded', () => {
-        fetch('/handshake', { method: 'POST' }).catch(err => console.error('Handshake failed:', err));
+        fetch(withToken('/handshake'), { method: 'POST' }).catch(err => console.error('Handshake failed:', err));
       });
       function send() {
         const input = document.getElementById("text");
         const value = input.value;
         if (value) {
-          fetch("/message", {
+          fetch(withToken("/message"), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ message: value })
@@ -53,24 +81,39 @@ class RemoteControlService {
   private httpServer: TCPHttpServer;
   private onMessage: (message: string) => void = () => {};
   private onHandshake: () => void = () => {};
+  private accessToken: string = "";
 
   constructor() {
     this.httpServer = new TCPHttpServer();
     this.setupRequestHandler();
   }
 
+  private getUnauthorizedResponse() {
+    return {
+      statusCode: 401,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ error: "Unauthorized" }),
+    };
+  }
+
   private setupRequestHandler() {
     this.httpServer.setRequestHandler((request) => {
-      logger.debug("[RemoteControl] Received request:", request.method, request.url);
+      const { path, token } = parseRequestUrl(request.url);
+      logger.debug("[RemoteControl] Received request:", request.method, path);
 
       try {
-        if (request.method === "GET" && request.url === "/") {
+        if (token !== this.accessToken) {
+          logger.info("[RemoteControl] Rejected request with invalid access token");
+          return this.getUnauthorizedResponse();
+        }
+
+        if (request.method === "GET" && path === "/") {
           return {
             statusCode: 200,
             headers: { "Content-Type": "text/html; charset=utf-8" },
-            body: getRemotePageHTML(),
+            body: getRemotePageHTML(this.accessToken),
           };
-        } else if (request.method === "POST" && request.url === "/message") {
+        } else if (request.method === "POST" && path === "/message") {
           try {
             const parsedBody = JSON.parse(request.body || "{}");
             const message = parsedBody.message;
@@ -90,7 +133,7 @@ class RemoteControlService {
               body: JSON.stringify({ error: "Invalid JSON" }),
             };
           }
-        } else if (request.method === "POST" && request.url === "/handshake") {
+        } else if (request.method === "POST" && path === "/handshake") {
           this.onHandshake();
           return {
             statusCode: 200,
@@ -124,8 +167,11 @@ class RemoteControlService {
     logger.debug("[RemoteControl] Attempting to start server...");
 
     try {
-      const url = await this.httpServer.start();
-      logger.debug(`[RemoteControl] Server started successfully at: ${url}`);
+      // 每次启动/重启都刷新令牌，旧链接自动失效
+      this.accessToken = generateAccessToken();
+      const baseUrl = await this.httpServer.start();
+      const url = `${baseUrl}/?token=${this.accessToken}`;
+      logger.debug(`[RemoteControl] Server started successfully at: ${baseUrl}`);
       return url;
     } catch (error) {
       logger.info("[RemoteControl] Failed to start server:", error);
@@ -136,6 +182,11 @@ class RemoteControlService {
   public stopServer() {
     logger.debug("[RemoteControl] Stopping server...");
     this.httpServer.stop();
+    this.accessToken = "";
+  }
+
+  public getAccessToken(): string {
+    return this.accessToken;
   }
 
   public isRunning(): boolean {

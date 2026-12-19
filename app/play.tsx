@@ -103,6 +103,7 @@ export default function PlayScreen() {
   const handlePlaybackStatusUpdate = usePlayerStore((state) => state.handlePlaybackStatusUpdate);
   const setShowControls = usePlayerStore((state) => state.setShowControls);
   const reset = usePlayerStore((state) => state.reset);
+  const flushPlayRecord = usePlayerStore((state) => state.flushPlayRecord);
   const loadVideo = usePlayerStore((state) => state.loadVideo);
   const currentEpisode = usePlayerStore(selectCurrentEpisode);
 
@@ -140,10 +141,12 @@ export default function PlayScreen() {
     logger.info(`[PERF] PlayScreen useEffect END - took ${(perfEnd - perfStart).toFixed(2)}ms`);
 
     return () => {
-      logger.info(`[PERF] PlayScreen unmounting - calling reset()`);
+      logger.info(`[PERF] PlayScreen unmounting - flushing record and calling reset()`);
+      // 离页前强制落盘，避免依赖 30s 周期保存而丢掉最后一段进度
+      flushPlayRecord();
       reset(); // Reset state when component unmounts
     };
-  }, [episodeIndex, source, position, setVideoRef, reset, loadVideo, id, title]);
+  }, [episodeIndex, source, position, setVideoRef, reset, loadVideo, id, title, flushPlayRecord]);
 
   // 优化的屏幕点击处理
   const onScreenPress = useCallback(() => {
@@ -157,6 +160,8 @@ export default function PlayScreen() {
   useEffect(() => {
     const handleAppStateChange = (nextAppState: AppStateStatus) => {
       if (nextAppState === "background" || nextAppState === "inactive") {
+        // 退后台时立即落盘，系统可能随时回收进程
+        flushPlayRecord();
         videoRef.current?.pauseAsync();
       }
     };
@@ -166,7 +171,7 @@ export default function PlayScreen() {
     return () => {
       subscription.remove();
     };
-  }, []);
+  }, [flushPlayRecord]);
 
   useEffect(() => {
     const backAction = () => {

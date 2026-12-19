@@ -21,6 +21,14 @@ export const useTVRemoteHandler = () => {
   const controlsTimer = useRef<NodeJS.Timeout | null>(null);
   const fastForwardIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
+  // 统一停止长按快进/快退，避免按键抬起事件丢失后定时器一直触发 seek
+  const stopFastSeeking = useCallback(() => {
+    if (fastForwardIntervalRef.current) {
+      clearInterval(fastForwardIntervalRef.current);
+      fastForwardIntervalRef.current = null;
+    }
+  }, []);
+
   // 重置或启动隐藏控件的定时器
   const resetTimer = useCallback(() => {
     // 清除之前的定时器
@@ -55,25 +63,28 @@ export const useTVRemoteHandler = () => {
   // 组件卸载时清除快进定时器
   useEffect(() => {
     return () => {
-      if (fastForwardIntervalRef.current) {
-        clearInterval(fastForwardIntervalRef.current);
-      }
+      stopFastSeeking();
     };
-  }, []);
+  }, [stopFastSeeking]);
+
+  // 弹窗打开或控制条显示时立即停止长按快进（此时按键语义已切换）
+  useEffect(() => {
+    if (showEpisodeModal || showControls) {
+      stopFastSeeking();
+    }
+  }, [showEpisodeModal, showControls, stopFastSeeking]);
 
   // 处理遥控器事件
   const handleTVEvent = useCallback(
     (event: HWEvent) => {
       if (showEpisodeModal) {
+        stopFastSeeking();
         return;
       }
 
       if (event.eventType === "longRight" || event.eventType === "longLeft") {
         if (event.eventKeyAction === 1) {
-          if (fastForwardIntervalRef.current) {
-            clearInterval(fastForwardIntervalRef.current);
-            fastForwardIntervalRef.current = null;
-          }
+          stopFastSeeking();
         }
       }
 
@@ -82,6 +93,7 @@ export const useTVRemoteHandler = () => {
       if (showControls) {
         // 如果控制条已显示，则不处理后台的快进/快退等操作
         // 避免与控制条上的按钮焦点冲突
+        stopFastSeeking();
         return;
       }
 
@@ -116,7 +128,7 @@ export const useTVRemoteHandler = () => {
           break;
       }
     },
-    [showControls, showEpisodeModal, setShowControls, resetTimer, togglePlayPause, seek]
+    [showControls, showEpisodeModal, setShowControls, resetTimer, togglePlayPause, seek, stopFastSeeking]
   );
 
   useTVEventHandler(handleTVEvent);

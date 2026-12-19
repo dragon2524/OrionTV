@@ -105,6 +105,8 @@ export const useVideoHandlers = ({
     posterSource: { uri: detail?.poster ?? "" },
     resizeMode: ResizeMode.CONTAIN,
     rate: playbackRate,
+    // 与 playerStore 的状态节流保持一致，减少原生到 JS 的回调频率
+    progressUpdateIntervalMillis: 1000,
     onPlaybackStatusUpdate: handlePlaybackStatusUpdate,
     onLoad,
     onLoadStart,

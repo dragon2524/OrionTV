@@ -8,6 +8,14 @@ import Logger from '@/utils/Logger';
 
 const logger = Logger.withTag('PlayerStore');
 
+// 播放状态写回 store 的最小间隔（毫秒）。expo-av 默认每 500ms 回调一次，
+// 未节流时播放页/控制条会每 500ms 重渲染一次。
+const STATUS_UPDATE_INTERVAL = 1000;
+// 播放进度落盘（本地存储或 API）的最小间隔
+const RECORD_SAVE_INTERVAL = 30000;
+
+let lastStatusCommitAt = 0;
+
 interface Episode {
   url: string;
   title: string;
@@ -54,9 +62,11 @@ interface PlayerState {
   setOutroStartTime: () => void;
   reset: () => void;
   _seekTimeout?: NodeJS.Timeout;
-  _isRecordSaveThrottled: boolean;
+  _lastRecordSaveAt: number;
   // Internal helper
   _savePlayRecord: (updates?: Partial<PlayRecord>, options?: { immediate?: boolean }) => void;
+  // 立即落盘当前进度（退后台 / 离开播放页时调用）
+  flushPlayRecord: () => void;
   handleVideoError: (errorType: 'ssl' | 'network' | 'other', failedUrl: string) => Promise<void>;
 }
 
@@ -79,7 +89,7 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
   introEndTime: undefined,
   outroStartTime: undefined,
   _seekTimeout: undefined,
-  _isRecordSaveThrottled: false,
+  _lastRecordSaveAt: 0,
 
   setVideoRef: (ref) => set({ videoRef: ref }),
 
@@ -358,15 +368,11 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
 
   _savePlayRecord: (updates = {}, options = {}) => {
     const { immediate = false } = options;
-    if (!immediate) {
-      if (get()._isRecordSaveThrottled) {
-        return;
-      }
-      set({ _isRecordSaveThrottled: true });
-      setTimeout(() => {
-        set({ _isRecordSaveThrottled: false });
-      }, 10000); // 10 seconds
+    const now = Date.now();
+    if (!immediate && now - get()._lastRecordSaveAt < RECORD_SAVE_INTERVAL) {
+      return;
     }
+    set({ _lastRecordSaveAt: now });
 
     const { detail } = useDetailStore.getState();
     const { currentEpisodeIndex, episodes, status, introEndTime, outroStartTime } = get();
@@ -390,6 +396,10 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
     }
   },
 
+  flushPlayRecord: () => {
+    get()._savePlayRecord({}, { immediate: true });
+  },
+
   handlePlaybackStatusUpdate: (newStatus) => {
     if (!newStatus.isLoaded) {
       if (newStatus.error) {
@@ -399,9 +409,10 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
       return;
     }
 
-    const { currentEpisodeIndex, episodes, outroStartTime, playEpisode } = get();
+    const { currentEpisodeIndex, episodes, outroStartTime, playEpisode, status: prevStatus } = get();
     const detail = useDetailStore.getState().detail;
 
+    // 片尾/结束判断必须逐次执行，不能受下面的节流影响
     if (
       outroStartTime &&
       newStatus.durationMillis &&
@@ -413,6 +424,21 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
       }
     }
 
+    if (newStatus.didJustFinish) {
+      if (currentEpisodeIndex < episodes.length - 1) {
+        playEpisode(currentEpisodeIndex + 1);
+      }
+    }
+
+    // 只在播放/暂停切换、播放结束或达到节流间隔时写回 store，
+    // 避免 progress 回调节奏驱动整页重渲染。
+    const now = Date.now();
+    const playbackStateChanged = !prevStatus?.isLoaded || prevStatus.isPlaying !== newStatus.isPlaying;
+    if (!playbackStateChanged && !newStatus.didJustFinish && now - lastStatusCommitAt < STATUS_UPDATE_INTERVAL) {
+      return;
+    }
+    lastStatusCommitAt = now;
+
     if (detail && newStatus.durationMillis) {
       get()._savePlayRecord();
 
@@ -421,12 +447,6 @@ const usePlayerStore = create<PlayerState>((set, get) => ({
         set({ showNextEpisodeOverlay: true });
       } else {
         set({ showNextEpisodeOverlay: false });
-      }
-    }
-
-    if (newStatus.didJustFinish) {
-      if (currentEpisodeIndex < episodes.length - 1) {
-        playEpisode(currentEpisodeIndex + 1);
       }
     }
 
